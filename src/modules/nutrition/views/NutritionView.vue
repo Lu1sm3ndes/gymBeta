@@ -177,13 +177,10 @@ async function calculateMeal(): Promise<void> {
       throw new Error('O servidor devolveu uma resposta inválida. Tenta novamente.')
     }
 
-    if (!response.ok) {
-      const error =
-        isRecord(result) && typeof result.error === 'string'
-          ? result.error
-          : 'Não foi possível calcular a refeição.'
-      throw new Error(error)
+    if (isRecord(result) && typeof result.error === 'string') {
+      throw new Error(result.error)
     }
+    if (!response.ok) throw new Error('Não foi possível calcular a refeição.')
     if (
       !isRecord(result) ||
       !Array.isArray(result.items) ||
