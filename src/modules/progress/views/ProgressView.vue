@@ -84,6 +84,32 @@ const chartPoints = computed(() => {
 const chartPolyline = computed(() =>
   chartPoints.value.map((point) => `${point.x},${point.y}`).join(' '),
 )
+const weeklyAveragePoints = computed(() => {
+  const entries = sortedWeighIns.value
+  if (!entries.length) return []
+
+  const weights = entries.map((entry) => entry.weight)
+  const min = Math.min(...weights)
+  const range = Math.max(...weights) - min
+  return entries.map((entry, index) => {
+    const windowStart = new Date(`${entry.date}T00:00:00`)
+    windowStart.setDate(windowStart.getDate() - 6)
+    const average = entries
+      .filter((item) => {
+        const date = new Date(`${item.date}T00:00:00`)
+        return date >= windowStart && item.date <= entry.date
+      })
+      .reduce((sum, item, _, window) => sum + item.weight / window.length, 0)
+    return {
+      id: entry.id,
+      x: entries.length === 1 ? 160 : 12 + (index / (entries.length - 1)) * 296,
+      y: range === 0 ? 70 : 128 - ((average - min) / range) * 112,
+    }
+  })
+})
+const weeklyAveragePolyline = computed(() =>
+  weeklyAveragePoints.value.map((point) => `${point.x},${point.y}`).join(' '),
+)
 
 function parseOptionalNumber(value: string): number | null {
   if (!value.trim()) return null
@@ -378,6 +404,16 @@ function goalProgress(goal: ProgressGoal): number {
                 stroke-linecap="round"
                 stroke-linejoin="round"
               />
+              <polyline
+                v-if="weeklyAveragePoints.length > 1"
+                :points="weeklyAveragePolyline"
+                fill="none"
+                stroke="#38bdf8"
+                stroke-width="2.5"
+                stroke-dasharray="5 4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
               <circle
                 v-for="point in chartPoints"
                 :key="point.id"
@@ -392,6 +428,10 @@ function goalProgress(goal: ProgressGoal): number {
             <div class="flex justify-between text-[11px] text-zinc-500">
               <span>{{ formatDate(sortedWeighIns[0]!.date) }}</span>
               <span>{{ formatDate(sortedWeighIns[sortedWeighIns.length - 1]!.date) }}</span>
+            </div>
+            <div class="mt-2 flex gap-4 text-[11px] text-zinc-400">
+              <span><i class="mr-1 inline-block h-0.5 w-3 bg-lime-200 align-middle" />Pesagens</span>
+              <span><i class="mr-1 inline-block h-0.5 w-3 bg-sky-400 align-middle" />Média móvel (7 dias)</span>
             </div>
           </div>
           <p v-else class="mt-3 rounded-2xl bg-zinc-950 px-4 py-5 text-sm text-zinc-500">

@@ -2,7 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import { CalendarDays, Check, Plus, Trash2 } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
-import { useSettingsStore, type Semester } from '../../settings/stores/useSettingsStore'
+import {
+  getCourseGradeSummary,
+  useSettingsStore,
+  type Course,
+  type Semester,
+} from '../../settings/stores/useSettingsStore'
 import { useTasksStore, type Task, type TaskCategory } from '../stores/useTasksStore'
 
 const taskStore = useTasksStore()
@@ -129,6 +134,19 @@ function courseLabel(task: Task): string {
     settings.courses.find((course) => course.id === task.courseId)?.name ?? task.tags.join(', ')
   )
 }
+
+function courseGradeSummary(course: Course): string {
+  const summary = getCourseGradeSummary(course)
+  const guaranteed = `${summary.guaranteed.toFixed(1)}/20 garantidos`
+  if (!summary.nextAssessment) return `${guaranteed} · sem avaliações pendentes`
+  if (summary.requiredOnNext === null) {
+    return `${guaranteed} · define a ponderação de ${summary.nextAssessment.name}`
+  }
+  if (summary.requiredOnNext > 20) {
+    return `${guaranteed} · ${summary.nextAssessment.name}: mais de 20/20 para atingir 10`
+  }
+  return `${guaranteed} · ${summary.nextAssessment.name}: ${summary.requiredOnNext.toFixed(1)}/20 para atingir 10`
+}
 </script>
 
 <template>
@@ -239,6 +257,20 @@ function courseLabel(task: Task): string {
         </p>
       </div>
     </div>
+
+    <section v-if="currentCourses.length" aria-label="Notas das cadeiras" class="space-y-2">
+      <article
+        v-for="course in currentCourses"
+        :key="course.id"
+        class="rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-3"
+      >
+        <h2 class="text-sm font-semibold">{{ course.name }}</h2>
+        <p class="mt-1 text-xs text-zinc-400">{{ courseGradeSummary(course) }}</p>
+        <p class="mt-1 text-[11px] text-zinc-600">
+          Nota ponderada com as avaliações registadas; configura os elementos nas Definições.
+        </p>
+      </article>
+    </section>
 
     <section aria-labelledby="semester-filter-title" class="space-y-3">
       <h2 id="semester-filter-title" class="text-sm font-semibold text-zinc-400">Semestre</h2>

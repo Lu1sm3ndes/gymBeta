@@ -55,7 +55,7 @@ interface WorkoutState {
   activeSession: WorkoutSession | null
 }
 
-const STORAGE_KEY = 'gym-macro-tracker:workout'
+export const STORAGE_KEY = 'gym-macro-tracker:workout'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -180,6 +180,18 @@ function normalizeSession(value: unknown): WorkoutSession | null {
     completedAt: value.completedAt,
     exercises: exercises.filter((exercise): exercise is SessionExercise => exercise !== null),
   }
+}
+
+export function isValidWorkoutState(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.routines) &&
+    value.routines.every((routine) => normalizeRoutine(routine) !== null) &&
+    Array.isArray(value.sessions) &&
+    value.sessions.every((session) => normalizeSession(session) !== null) &&
+    (value.selectedRoutineId === null || typeof value.selectedRoutineId === 'string') &&
+    (value.activeSession === null || normalizeSession(value.activeSession) !== null)
+  )
 }
 
 function createDefaultState(): WorkoutState {
@@ -462,10 +474,41 @@ export const useWorkoutStore = defineStore('workout', () => {
         .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
         .find((session) =>
           session.exercises.some(
-            (exercise) => exercise.exerciseId === exerciseId && exercise.sets.length > 0,
+            (exercise) =>
+              exercise.exerciseId === exerciseId &&
+              exercise.sets.some((set) => set.completed),
           ),
         ) ?? null
     )
+  }
+
+  function copyLastExerciseSets(exerciseId: string): number {
+    const activeExercise = activeSession.value?.exercises.find(
+      (item) => item.exerciseId === exerciseId,
+    )
+    if (!activeExercise) throw new Error('O exercício selecionado já não existe na sessão.')
+
+    const reference = getLastExerciseReference(exerciseId)
+    const previousExercise = reference?.exercises.find((item) => item.exerciseId === exerciseId)
+    const completedSets = previousExercise?.sets.filter((set) => set.completed) ?? []
+    if (!completedSets.length) return 0
+
+    completedSets.forEach((previousSet, index) => {
+      const currentSet = activeExercise.sets[index]
+      if (currentSet) {
+        currentSet.weight = previousSet.weight
+        currentSet.reps = previousSet.reps
+        currentSet.completed = false
+      } else {
+        activeExercise.sets.push({
+          id: createId(),
+          weight: previousSet.weight,
+          reps: previousSet.reps,
+          completed: false,
+        })
+      }
+    })
+    return completedSets.length
   }
 
   return {
@@ -489,5 +532,6 @@ export const useWorkoutStore = defineStore('workout', () => {
     addSet,
     removeSet,
     getLastExerciseReference,
+    copyLastExerciseSets,
   }
 })

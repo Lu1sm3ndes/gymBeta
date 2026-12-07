@@ -27,7 +27,9 @@ import { useSettingsStore } from '../../settings/stores/useSettingsStore'
 const nutrition = useNutritionStore()
 const settings = useSettingsStore()
 const today = new Date()
-const selectedDate = ref(localDate(today))
+const todayDate = localDate(today)
+const yesterdayDate = localDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1))
+const selectedDate = ref(todayDate)
 const query = ref('')
 const selectedFoodId = ref('')
 const grams = ref('')
@@ -60,6 +62,9 @@ const macroRows: { key: NutritionMacro; label: string; color: string }[] = [
 ]
 const dateEntries = computed(() =>
   nutrition.entries.filter((entry) => entry.date === selectedDate.value),
+)
+const yesterdayEntryCount = computed(
+  () => nutrition.entries.filter((entry) => entry.date === yesterdayDate).length,
 )
 const totals = computed(() => ({
   calories: sumMacro(dateEntries.value, 'calories'),
@@ -290,6 +295,20 @@ function goalPercent(key: NutritionMacro): number {
   const goal = getGoal(key)
   return goal > 0 ? Math.min(100, (totals.value[key] / goal) * 100) : 0
 }
+
+function remainingMacro(key: 'calories' | 'protein'): number {
+  return Math.max(0, settings.dailyGoals[key] - totals.value[key])
+}
+
+function repeatYesterday(): void {
+  const copied = nutrition.repeatEntries(yesterdayDate, todayDate)
+  if (!copied) {
+    notice.value = 'Não há refeições registadas ontem para repetir.'
+    return
+  }
+  selectedDate.value = todayDate
+  notice.value = `${copied} ${copied === 1 ? 'registo copiado' : 'registos copiados'} de ontem para hoje.`
+}
 </script>
 
 <template>
@@ -332,6 +351,22 @@ function goalPercent(key: NutritionMacro): number {
             :size="15"
           />
         </label>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5">
+        <p class="text-xs text-zinc-400">
+          Restantes em {{ dateLabel }}:
+          <strong class="text-zinc-200">{{ formatMacro(remainingMacro('calories'), 0) }} kcal</strong>
+          · <strong class="text-zinc-200">{{ formatMacro(remainingMacro('protein')) }} g proteína</strong>
+        </p>
+        <button
+          type="button"
+          :disabled="!yesterdayEntryCount"
+          class="rounded-lg bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
+          @click="repeatYesterday"
+        >
+          Repetir refeições de ontem
+        </button>
       </div>
 
       <div class="grid grid-cols-2 gap-3">

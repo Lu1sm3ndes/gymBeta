@@ -1,5 +1,5 @@
 import { computed, reactive } from 'vue'
-import { getAnonymousUserId, isSupabaseConfigured, supabase } from './supabase'
+import { isSupabaseConfigured, profileSyncKey, supabase } from './supabase'
 
 export type CloudSyncStatus = 'synced' | 'offline' | 'saving'
 
@@ -13,7 +13,20 @@ const moduleStatuses = reactive<Record<ModuleKey, CloudSyncStatus>>({
   tasks: 'offline',
   progress: 'offline',
 })
+const syncControllers = new Set<{
+  syncNow: () => Promise<void>
+  refresh: (preferRemote?: boolean) => Promise<void>
+}>()
 
+export async function forceSyncAll(): Promise<void> {
+  await Promise.all([...syncControllers].map((controller) => controller.syncNow()))
+}
+
+export async function refreshSyncAll(preferRemote = false): Promise<void> {
+  await Promise.all(
+    [...syncControllers].map((controller) => controller.refresh(preferRemote)),
+  )
+}
 export const cloudSyncStatus = computed<CloudSyncStatus>(() => {
   if (!isSupabaseConfigured || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     return 'offline'
@@ -71,7 +84,7 @@ function replacePhotoData(value: unknown, replacements: Map<string, string>): vo
 
 async function uploadEmbeddedPhotos(
   value: unknown,
-  userId: string,
+  syncKey: string,
   moduleKey: ModuleKey,
 ): Promise<Map<string, string>> {
   const replacements = new Map<string, string>()
@@ -106,7 +119,7 @@ async function uploadEmbeddedPhotos(
             if (!response.ok) throw new Error('Unable to decode the compressed photo.')
             const blob = await response.blob()
             const extension = blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg'
-            const fileName = `${userId}/${moduleKey}/${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`
+            const fileName = `${syncKey}/${moduleKey}/${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`
             const { error } = await client.storage.from('app-media').upload(fileName, blob, {
               contentType: blob.type || 'image/jpeg',
               upsert: false,
@@ -135,7 +148,6 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
   let syncing = false
   let retryAfterSync = false
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
-  let scopedModuleKey: string | undefined
 
   function writeLocalTimestamp(timestamp: string): void {
     try {
@@ -170,7 +182,7 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
     scheduleUpload()
   }
 
-  async function uploadLatestState(): Promise<void> {
+  async function uploadLatestState(force = false): Promise<void> {
     if (!supabase || typeof navigator === 'undefined' || !navigator.onLine) {
       moduleStatuses[moduleKey] = 'offline'
       return
@@ -185,10 +197,9 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
     const uploadGeneration = generation
 
     try {
-      const userId = await getAnonymousUserId()
-      scopedModuleKey ??= `${userId}:${moduleKey}`
+      const scopedModuleKey = `${profileSyncKey.value}:${moduleKey}`
       const stateSnapshot = cloneState(getState())
-      const replacements = await uploadEmbeddedPhotos(stateSnapshot, userId, moduleKey)
+      const replacements = await uploadEmbeddedPhotos(stateSnapshot, profileSyncKey.value, moduleKey)
       if (generation !== uploadGeneration) {
         scheduleUpload()
         return
@@ -202,18 +213,21 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
       }
 
       const updatedAt = new Date().toISOString()
-      const { data, error } = await supabase
-        .from('app_state')
-        .upsert(
-          { module_key: scopedModuleKey, data: cloneState(getState()), updated_at: updatedAt },
-          { onConflict: 'module_key' },
-        )
-        .select('updated_at')
-        .single()
+      const { data, error } = await supabase.rpc('upsert_app_state_if_newer', {
+        p_module_key: scopedModuleKey,
+        p_data: cloneState(getState()),
+        p_updated_at: updatedAt,
+        p_force: force,
+      })
       if (error) throw error
+      if (!isAppStateRow(data)) throw new Error('Supabase returned an invalid sync response.')
 
       if (generation === uploadGeneration) {
         writeLocalTimestamp(data.updated_at)
+        if (Date.parse(data.updated_at) > Date.parse(updatedAt) && !force) {
+          applyRemoteRow(data)
+          return
+        }
         moduleStatuses[moduleKey] = 'synced'
       } else {
         scheduleUpload()
@@ -231,7 +245,7 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
     }
   }
 
-  async function reconcileWithCloud(): Promise<void> {
+  async function reconcileWithCloud(preferRemote = false): Promise<void> {
     if (!supabase || typeof navigator === 'undefined' || !navigator.onLine) {
       moduleStatuses[moduleKey] = 'offline'
       return
@@ -240,8 +254,7 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
     moduleStatuses[moduleKey] = 'saving'
     const startingGeneration = generation
     try {
-      const userId = await getAnonymousUserId()
-      scopedModuleKey = `${userId}:${moduleKey}`
+      const scopedModuleKey = `${profileSyncKey.value}:${moduleKey}`
       const { data, error } = await supabase
         .from('app_state')
         .select('data, updated_at')
@@ -252,6 +265,11 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
       const hasLocalData = window.localStorage.getItem(storageKey) !== null
       const localTimestamp = window.localStorage.getItem(timestampKey)
       const remoteRow = isAppStateRow(data) ? data : null
+
+      if (remoteRow && preferRemote && generation === startingGeneration) {
+        applyRemoteRow(remoteRow)
+        return
+      }
 
       if (
         remoteRow &&
@@ -306,6 +324,17 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
     if (!started) return
     void reconcileWithCloud()
   }
+
+  async function syncNow(): Promise<void> {
+    if (debounceTimer) clearTimeout(debounceTimer)
+    debounceTimer = undefined
+    generation += 1
+    persistLocalState()
+    writeLocalTimestamp(new Date().toISOString())
+    await uploadLatestState(true)
+  }
+
+  syncControllers.add({ syncNow, refresh: reconcileWithCloud })
 
   if (typeof window !== 'undefined') {
     window.addEventListener('online', retry)

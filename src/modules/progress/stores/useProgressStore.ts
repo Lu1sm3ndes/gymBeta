@@ -56,7 +56,7 @@ interface ProgressState {
   goals: ProgressGoal[]
 }
 
-const STORAGE_KEY = 'gym-macro-tracker:progress'
+export const STORAGE_KEY = 'gym-macro-tracker:progress'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -133,6 +133,16 @@ function normalizeGoal(value: unknown): ProgressGoal | null {
     milestones: milestones.filter((milestone): milestone is GoalMilestone => milestone !== null),
     completed: value.completed,
   }
+}
+
+export function isValidProgressState(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.weighIns) &&
+    value.weighIns.every((item) => normalizeWeighIn(item) !== null) &&
+    Array.isArray(value.goals) &&
+    value.goals.every((goal) => normalizeGoal(goal) !== null)
+  )
 }
 
 function loadProgress(): ProgressState {

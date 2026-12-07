@@ -46,7 +46,7 @@ interface NutritionState {
   entries: FoodEntry[]
 }
 
-const STORAGE_KEY = 'gym-macro-tracker:nutrition'
+export const STORAGE_KEY = 'gym-macro-tracker:nutrition'
 export const MEALS: Meal[] = ['Pequeno-almoço', 'Almoço', 'Lanche', 'Jantar', 'Ceia']
 
 function createDefaultFoods(): Food[] {
@@ -144,6 +144,16 @@ function normalizeEntry(value: unknown): FoodEntry | null {
     photo: value.photo,
     createdAt: value.createdAt,
   }
+}
+
+export function isValidNutritionState(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.foods) &&
+    value.foods.every((food) => normalizeFood(food) !== null) &&
+    Array.isArray(value.entries) &&
+    value.entries.every((entry) => normalizeEntry(entry) !== null)
+  )
 }
 
 function loadNutrition(): NutritionState {
@@ -315,6 +325,22 @@ export const useNutritionStore = defineStore('nutrition', () => {
     return duplicate
   }
 
+  function repeatEntries(fromDate: string, toDate: string): number {
+    const sourceEntries = entries.value.filter((entry) => entry.date === fromDate)
+    if (!sourceEntries.length) return 0
+
+    const timestamp = Date.now()
+    entries.value.push(
+      ...sourceEntries.map((entry, index) => ({
+        ...entry,
+        id: createId(),
+        date: toDate,
+        createdAt: timestamp + index,
+      })),
+    )
+    return sourceEntries.length
+  }
+
   function removeEntry(id: string): void {
     entries.value = entries.value.filter((entry) => entry.id !== id)
   }
@@ -330,6 +356,7 @@ export const useNutritionStore = defineStore('nutrition', () => {
     toggleFavorite,
     addEntry,
     duplicateEntry,
+    repeatEntries,
     removeEntry,
   }
 })

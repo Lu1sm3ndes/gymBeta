@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref } from 'vue'
 import {
   Check,
   Clock3,
+  Copy,
   Dumbbell,
   History,
   Pause,
@@ -40,6 +41,7 @@ const secondsRemaining = ref(90)
 const timerRunning = ref(false)
 const restFinished = ref(false)
 let timerInterval: number | undefined
+let restEndsAt: number | null = null
 
 function emptyExerciseInput(): ExerciseInput {
   return { name: '', equipment: '', targetSets: 3, technicalNote: '' }
@@ -215,35 +217,47 @@ function playRestAlert(): void {
 function startRest(seconds = selectedRestDuration.value): void {
   if (timerInterval !== undefined) window.clearInterval(timerInterval)
   selectedRestDuration.value = seconds
+  restEndsAt = Date.now() + seconds * 1000
   secondsRemaining.value = seconds
   restFinished.value = false
   timerRunning.value = true
   timerInterval = window.setInterval(() => {
-    if (secondsRemaining.value <= 1) {
-      secondsRemaining.value = 0
-      timerRunning.value = false
-      restFinished.value = true
-      if (timerInterval !== undefined) window.clearInterval(timerInterval)
-      timerInterval = undefined
-      playRestAlert()
-      return
-    }
-    secondsRemaining.value -= 1
+    updateRestTimer()
   }, 1000)
 }
 
+function updateRestTimer(): void {
+  if (!timerRunning.value || restEndsAt === null) return
+  secondsRemaining.value = Math.max(0, Math.ceil((restEndsAt - Date.now()) / 1000))
+  if (secondsRemaining.value > 0) return
+
+  timerRunning.value = false
+  restFinished.value = true
+  restEndsAt = null
+  if (timerInterval !== undefined) window.clearInterval(timerInterval)
+  timerInterval = undefined
+  playRestAlert()
+}
+
 function pauseRest(): void {
+  updateRestTimer()
   if (timerInterval !== undefined) window.clearInterval(timerInterval)
   timerInterval = undefined
   timerRunning.value = false
+  restEndsAt = null
 }
 
 function resetRest(): void {
   if (timerInterval !== undefined) window.clearInterval(timerInterval)
   timerInterval = undefined
   timerRunning.value = false
+  restEndsAt = null
   restFinished.value = false
   secondsRemaining.value = selectedRestDuration.value
+}
+
+function refreshRestTimerOnResume(): void {
+  updateRestTimer()
 }
 
 function formatTime(seconds: number): string {
@@ -282,6 +296,19 @@ function lastReferenceFor(exerciseId: string): {
   }
 }
 
+function copyPreviousSets(exercise: SessionExercise): void {
+  try {
+    const copied = workout.copyLastExerciseSets(exercise.exerciseId)
+    if (!copied) {
+      errorMessage.value = 'A sessão anterior não tem séries concluídas para copiar.'
+      return
+    }
+    errorMessage.value = `${copied} ${copied === 1 ? 'série copiada' : 'séries copiadas'} da sessão anterior.`
+  } catch (error) {
+    showError(error)
+  }
+}
+
 function completedSetCount(session: WorkoutSession): number {
   return session.exercises.reduce(
     (total, exercise) => total + exercise.sets.filter((set) => set.completed).length,
@@ -291,7 +318,12 @@ function completedSetCount(session: WorkoutSession): number {
 
 onUnmounted(() => {
   if (timerInterval !== undefined) window.clearInterval(timerInterval)
+  window.removeEventListener('focus', refreshRestTimerOnResume)
+  document.removeEventListener('visibilitychange', refreshRestTimerOnResume)
 })
+
+window.addEventListener('focus', refreshRestTimerOnResume)
+document.addEventListener('visibilitychange', refreshRestTimerOnResume)
 </script>
 
 <template>
@@ -347,7 +379,7 @@ onUnmounted(() => {
 
         <div
           v-if="lastReferenceFor(exercise.exerciseId)"
-          class="rounded-xl bg-zinc-900 px-3 py-2 text-xs text-zinc-400"
+          class="space-y-2 rounded-xl bg-zinc-900 px-3 py-2 text-xs text-zinc-400"
         >
           <p class="font-medium text-lime-200">
             Última sessão · {{ lastReferenceFor(exercise.exerciseId)?.date }}
@@ -359,6 +391,14 @@ onUnmounted(() => {
                 .join(' · ') || 'Sem séries concluídas'
             }}
           </p>
+          <button
+            v-if="lastReferenceFor(exercise.exerciseId)?.sets.length"
+            type="button"
+            class="inline-flex items-center gap-1.5 pt-1 font-medium text-lime-300"
+            @click="copyPreviousSets(exercise)"
+          >
+            <Copy :size="13" /> Copiar séries anteriores
+          </button>
         </div>
 
         <div

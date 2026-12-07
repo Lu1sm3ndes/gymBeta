@@ -26,7 +26,7 @@ export interface NewTask {
   dueDate: string | null
 }
 
-const STORAGE_KEY = 'gym-macro-tracker:tasks'
+export const STORAGE_KEY = 'gym-macro-tracker:tasks'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -62,6 +62,10 @@ function normalizeTask(value: unknown): Task | null {
     dueDate,
     completed,
   }
+}
+
+export function isValidTasksState(value: unknown): boolean {
+  return Array.isArray(value) && value.every((task) => normalizeTask(task) !== null)
 }
 
 function loadTasks(): Task[] {
