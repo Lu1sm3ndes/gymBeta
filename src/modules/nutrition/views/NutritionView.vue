@@ -28,7 +28,9 @@ const nutrition = useNutritionStore()
 const settings = useSettingsStore()
 const today = new Date()
 const todayDate = localDate(today)
-const yesterdayDate = localDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1))
+const yesterdayDate = localDate(
+  new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1),
+)
 const selectedDate = ref(todayDate)
 const query = ref('')
 const selectedFoodId = ref('')
@@ -44,6 +46,21 @@ const editingFoodId = ref<string | null>(null)
 const foodError = ref('')
 const foodForm = ref<FoodInput>(emptyFood())
 const photoInput = ref<HTMLInputElement | null>(null)
+const mealDescription = ref('')
+const mealItems = ref<ParsedMealItem[]>([])
+const mealParseError = ref('')
+const mealParseLoading = ref(false)
+
+interface ParsedMealItem {
+  name: string
+  grams: number
+  gramsInput: string
+  calories: number
+  protein: number
+  carbs: number
+  fat: number
+  per100g: Omit<FoodInput, 'name'>
+}
 
 function localDate(date: Date): string {
   const offset = date.getTimezoneOffset() * 60_000
@@ -52,6 +69,33 @@ function localDate(date: Date): string {
 
 function emptyFood(): FoodInput {
   return { name: '', calories: 0, protein: 0, carbs: 0, fat: 0 }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+interface ApiMealItem {
+  name: string
+  grams: number
+  calories: number
+  protein: number
+  carbs: number
+  fat: number
+}
+
+function isApiMealItem(value: unknown): value is ApiMealItem {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    value.name.trim().length > 0 &&
+    typeof value.grams === 'number' &&
+    Number.isFinite(value.grams) &&
+    value.grams > 0 &&
+    ['calories', 'protein', 'carbs', 'fat'].every(
+      (key) => typeof value[key] === 'number' && Number.isFinite(value[key]) && value[key] >= 0,
+    )
+  )
 }
 
 const macroRows: { key: NutritionMacro; label: string; color: string }[] = [
@@ -199,7 +243,8 @@ async function handlePhoto(event: Event): Promise<void> {
     }
     photo.value = compressed
   } catch (error) {
-    photoError.value = error instanceof Error ? error.message : 'Não foi possível carregar a imagem.'
+    photoError.value =
+      error instanceof Error ? error.message : 'Não foi possível carregar a imagem.'
     input.value = ''
   }
 }
@@ -227,7 +272,123 @@ function openNewFood(): void {
   editingFoodId.value = null
   foodForm.value = emptyFood()
   foodError.value = ''
+  mealDescription.value = ''
+  mealItems.value = []
+  mealParseError.value = ''
   foodModalOpen.value = true
+}
+
+async function calculateMeal(): Promise<void> {
+  mealParseError.value = ''
+  mealItems.value = []
+  const text = mealDescription.value.trim()
+  if (!text) {
+    mealParseError.value = 'Descreve o que comeste antes de calcular.'
+    return
+  }
+
+  mealParseLoading.value = true
+  try {
+    const response = await fetch('/api/parse-meal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, mealType: selectedMeal.value }),
+    })
+    let result: unknown
+    try {
+      result = await response.json()
+    } catch {
+      throw new Error('O servidor devolveu uma resposta inválida. Tenta novamente.')
+    }
+
+    if (!response.ok) {
+      const error =
+        isRecord(result) && typeof result.error === 'string'
+          ? result.error
+          : 'Não foi possível calcular a refeição.'
+      throw new Error(error)
+    }
+
+    if (!isRecord(result) || !Array.isArray(result.items) || !result.items.every(isApiMealItem)) {
+      throw new Error('A resposta da IA não contém alimentos válidos.')
+    }
+
+    mealItems.value = result.items.map((item) => {
+      const per100g = {
+        calories: (item.calories * 100) / item.grams,
+        protein: (item.protein * 100) / item.grams,
+        carbs: (item.carbs * 100) / item.grams,
+        fat: (item.fat * 100) / item.grams,
+      }
+      return {
+        name: item.name,
+        grams: item.grams,
+        gramsInput: String(item.grams),
+        calories: item.calories,
+        protein: item.protein,
+        carbs: item.carbs,
+        fat: item.fat,
+        per100g,
+      }
+    })
+  } catch (error) {
+    mealParseError.value =
+      error instanceof Error ? error.message : 'Não foi possível calcular a refeição.'
+  } finally {
+    mealParseLoading.value = false
+  }
+}
+
+function updateMealItemGrams(item: ParsedMealItem, event: Event): void {
+  const input = event.currentTarget
+  if (!(input instanceof HTMLInputElement)) return
+
+  item.gramsInput = input.value
+  const grams = Number(input.value.replace(',', '.'))
+  if (!Number.isFinite(grams) || grams <= 0) {
+    item.grams = 0
+    item.calories = 0
+    item.protein = 0
+    item.carbs = 0
+    item.fat = 0
+    return
+  }
+
+  item.grams = grams
+  item.calories = (item.per100g.calories * grams) / 100
+  item.protein = (item.per100g.protein * grams) / 100
+  item.carbs = (item.per100g.carbs * grams) / 100
+  item.fat = (item.per100g.fat * grams) / 100
+}
+
+function saveMealItems(): void {
+  mealParseError.value = ''
+  if (!mealItems.value.length || mealItems.value.some((item) => item.grams <= 0)) {
+    mealParseError.value = 'Confirma uma quantidade em gramas superior a zero para cada alimento.'
+    return
+  }
+
+  try {
+    for (const item of mealItems.value) {
+      const food = nutrition.addFood({
+        name: item.name,
+        ...item.per100g,
+      })
+      nutrition.addEntry({
+        foodId: food.id,
+        date: selectedDate.value,
+        meal: selectedMeal.value,
+        grams: item.grams,
+      })
+    }
+    notice.value = `${mealItems.value.length} ${mealItems.value.length === 1 ? 'alimento adicionado' : 'alimentos adicionados'} ao diário.`
+    mealItems.value = []
+    mealDescription.value = ''
+    foodModalOpen.value = false
+  } catch (error) {
+    mealParseError.value =
+      error instanceof Error ? error.message : 'Não foi possível guardar a refeição.'
+  }
 }
 
 function openEditFood(food: Food): void {
@@ -353,16 +514,23 @@ function repeatYesterday(): void {
         </label>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5">
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5"
+      >
         <p class="text-xs text-zinc-400">
           Restantes em {{ dateLabel }}:
-          <strong class="text-zinc-200">{{ formatMacro(remainingMacro('calories'), 0) }} kcal</strong>
-          · <strong class="text-zinc-200">{{ formatMacro(remainingMacro('protein')) }} g proteína</strong>
+          <strong class="text-zinc-200"
+            >{{ formatMacro(remainingMacro('calories'), 0) }} kcal</strong
+          >
+          ·
+          <strong class="text-zinc-200"
+            >{{ formatMacro(remainingMacro('protein')) }} g proteína</strong
+          >
         </p>
         <button
           type="button"
           :disabled="!yesterdayEntryCount"
-          class="rounded-lg bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
+          class="min-h-11 rounded-lg bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
           @click="repeatYesterday"
         >
           Repetir refeições de ontem
@@ -424,11 +592,13 @@ function repeatYesterday(): void {
           <li v-for="food in filteredFoods" :key="food.id">
             <button
               type="button"
-              class="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm hover:bg-zinc-900"
+              class="flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm hover:bg-zinc-900"
               @click="selectFood(food)"
             >
               {{ food.name }}
-              <span class="text-xs text-zinc-500">{{ formatMacro(food.calories, 0) }} kcal/100g</span>
+              <span class="text-xs text-zinc-500"
+                >{{ formatMacro(food.calories, 0) }} kcal/100g</span
+              >
             </button>
           </li>
           <li v-if="filteredFoods.length === 0" class="px-3 py-2 text-sm text-zinc-500">
@@ -446,7 +616,7 @@ function repeatYesterday(): void {
           <button
             type="button"
             :aria-label="activeFood.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'"
-            class="shrink-0 rounded-full p-2 text-zinc-500 hover:text-pink-300"
+            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full p-2 text-zinc-500 hover:text-pink-300"
             @click="nutrition.toggleFavorite(activeFood.id)"
           >
             <Heart
@@ -466,7 +636,7 @@ function repeatYesterday(): void {
               v-for="food in nutrition.favorites"
               :key="food.id"
               type="button"
-              class="shrink-0 rounded-full border border-zinc-800 px-3 py-2 text-xs text-zinc-300 hover:border-lime-300"
+              class="min-h-11 shrink-0 rounded-full border border-zinc-800 px-3 py-2 text-xs text-zinc-300 hover:border-lime-300"
               @click="selectFood(food)"
             >
               <Heart class="mr-1 inline text-pink-300" :size="12" />{{ food.name }}
@@ -480,7 +650,7 @@ function repeatYesterday(): void {
               v-for="food in nutrition.recentFoods"
               :key="food.id"
               type="button"
-              class="shrink-0 rounded-full border border-zinc-800 px-3 py-2 text-xs text-zinc-300 hover:border-lime-300"
+              class="min-h-11 shrink-0 rounded-full border border-zinc-800 px-3 py-2 text-xs text-zinc-300 hover:border-lime-300"
               @click="selectFood(food)"
             >
               {{ food.name }}
@@ -520,12 +690,20 @@ function repeatYesterday(): void {
       <div v-if="preview" class="rounded-2xl border border-lime-300/20 bg-lime-300/5 p-4">
         <div class="flex items-center justify-between">
           <p class="text-sm font-medium text-lime-200">Estimativa da porção</p>
-          <p class="text-lg font-semibold text-lime-200">{{ formatMacro(preview.calories, 0) }} kcal</p>
+          <p class="text-lg font-semibold text-lime-200">
+            {{ formatMacro(preview.calories, 0) }} kcal
+          </p>
         </div>
         <div class="mt-3 grid grid-cols-3 gap-2 text-xs text-zinc-400">
-          <span>Proteína <b class="text-zinc-200">{{ formatMacro(preview.protein) }} g</b></span>
-          <span>Hidratos <b class="text-zinc-200">{{ formatMacro(preview.carbs) }} g</b></span>
-          <span>Gordura <b class="text-zinc-200">{{ formatMacro(preview.fat) }} g</b></span>
+          <span
+            >Proteína <b class="text-zinc-200">{{ formatMacro(preview.protein) }} g</b></span
+          >
+          <span
+            >Hidratos <b class="text-zinc-200">{{ formatMacro(preview.carbs) }} g</b></span
+          >
+          <span
+            >Gordura <b class="text-zinc-200">{{ formatMacro(preview.fat) }} g</b></span
+          >
         </div>
       </div>
 
@@ -546,7 +724,7 @@ function repeatYesterday(): void {
           <div class="flex items-center gap-3">
             <button
               type="button"
-              class="flex items-center gap-2 rounded-xl border border-zinc-800 px-3 py-2.5 text-sm text-zinc-300 hover:border-zinc-700"
+              class="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-800 px-3 py-2.5 text-sm text-zinc-300 hover:border-zinc-700"
               @click="photoInput?.click()"
             >
               <Camera :size="17" /> {{ photo ? 'Trocar foto' : 'Adicionar foto' }}
@@ -559,7 +737,7 @@ function repeatYesterday(): void {
             v-if="photo"
             type="button"
             aria-label="Remover fotografia"
-            class="rounded-full p-2 text-zinc-500 hover:text-red-300"
+            class="flex h-11 w-11 items-center justify-center rounded-full p-2 text-zinc-500 hover:text-red-300"
             @click="clearPhoto"
           >
             <X :size="16" />
@@ -636,7 +814,7 @@ function repeatYesterday(): void {
               <button
                 type="button"
                 :aria-label="`Duplicar ${entry.foodName}`"
-                class="rounded-lg p-2 text-zinc-500 hover:bg-zinc-800 hover:text-lime-300"
+                class="flex h-11 w-11 items-center justify-center rounded-lg p-2 text-zinc-500 hover:bg-zinc-800 hover:text-lime-300"
                 @click="duplicateEntry(entry)"
               >
                 <Copy :size="16" />
@@ -644,7 +822,7 @@ function repeatYesterday(): void {
               <button
                 type="button"
                 :aria-label="`Apagar ${entry.foodName}`"
-                class="rounded-lg p-2 text-zinc-500 hover:bg-red-400/10 hover:text-red-300"
+                class="flex h-11 w-11 items-center justify-center rounded-lg p-2 text-zinc-500 hover:bg-red-400/10 hover:text-red-300"
                 @click="deleteEntry(entry)"
               >
                 <Trash2 :size="16" />
@@ -675,7 +853,7 @@ function repeatYesterday(): void {
         </div>
         <button
           type="button"
-          class="flex items-center gap-1 text-sm font-medium text-lime-300"
+          class="flex min-h-11 items-center gap-1 px-2 text-sm font-medium text-lime-300"
           @click="openNewFood"
         >
           <Plus :size="16" /> Novo
@@ -687,7 +865,7 @@ function repeatYesterday(): void {
           :key="food.id"
           class="flex items-center justify-between gap-3 px-4 py-3"
         >
-          <button type="button" class="min-w-0 flex-1 text-left" @click="selectFood(food)">
+          <button type="button" class="min-h-11 min-w-0 flex-1 text-left" @click="selectFood(food)">
             <span class="block truncate text-sm font-medium">{{ food.name }}</span>
             <span class="mt-1 block text-xs text-zinc-500">
               {{ formatMacro(food.calories, 0) }} kcal · P {{ formatMacro(food.protein) }} · H
@@ -702,7 +880,7 @@ function repeatYesterday(): void {
                   ? `Remover ${food.name} dos favoritos`
                   : `Adicionar ${food.name} aos favoritos`
               "
-              class="rounded-lg p-2 text-zinc-500 hover:text-pink-300"
+              class="flex h-11 w-11 items-center justify-center rounded-lg p-2 text-zinc-500 hover:text-pink-300"
               @click="nutrition.toggleFavorite(food.id)"
             >
               <Heart
@@ -714,7 +892,7 @@ function repeatYesterday(): void {
             <button
               type="button"
               :aria-label="`Editar ${food.name}`"
-              class="rounded-lg p-2 text-zinc-500 hover:text-lime-300"
+              class="flex h-11 w-11 items-center justify-center rounded-lg p-2 text-zinc-500 hover:text-lime-300"
               @click="openEditFood(food)"
             >
               <Pencil :size="16" />
@@ -724,7 +902,11 @@ function repeatYesterday(): void {
       </div>
     </section>
 
-    <p v-if="notice" role="status" class="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-sm text-zinc-300">
+    <p
+      v-if="notice"
+      role="status"
+      class="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-sm text-zinc-300"
+    >
       {{ notice }}
     </p>
 
@@ -750,11 +932,84 @@ function repeatYesterday(): void {
             <button
               type="button"
               aria-label="Fechar"
-              class="rounded-full p-2 text-zinc-500 hover:bg-zinc-800"
+              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full p-2 text-zinc-500 hover:bg-zinc-800"
               @click="foodModalOpen = false"
             >
               <X :size="20" />
             </button>
+          </div>
+          <div
+            v-if="!editingFoodId"
+            class="mb-5 space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950 p-4"
+          >
+            <label for="meal-description" class="block text-sm font-medium text-zinc-300">
+              Descreve o que comeste
+            </label>
+            <textarea
+              id="meal-description"
+              v-model="mealDescription"
+              rows="3"
+              maxlength="2000"
+              placeholder="Ex.: 180g peito de frango grelhado, 150g arroz branco"
+              class="w-full resize-y rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-3 text-base outline-none placeholder:text-zinc-600 focus:border-lime-300"
+            />
+            <button
+              type="button"
+              :disabled="mealParseLoading"
+              class="flex min-h-12 w-full items-center justify-center rounded-xl bg-lime-300 px-4 py-3 text-center font-semibold text-zinc-950 disabled:cursor-wait disabled:opacity-60"
+              @click="calculateMeal"
+            >
+              {{ mealParseLoading ? 'A calcular...' : 'Calcular com IA' }}
+            </button>
+            <p v-if="mealParseError" role="alert" class="text-sm text-red-300">
+              {{ mealParseError }}
+            </p>
+            <div v-if="mealItems.length" class="space-y-3">
+              <article
+                v-for="(item, index) in mealItems"
+                :key="`${item.name}-${index}`"
+                class="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900 p-3"
+              >
+                <div class="flex min-w-0 items-center gap-2">
+                  <p class="min-w-0 flex-1 break-words text-sm font-medium">{{ item.name }}</p>
+                  <label
+                    class="flex shrink-0 items-center gap-1 rounded-lg border border-zinc-700 px-2"
+                  >
+                    <input
+                      v-model="item.gramsInput"
+                      type="text"
+                      inputmode="decimal"
+                      aria-label="Quantidade em gramas"
+                      class="w-16 bg-transparent py-2 text-right text-sm tabular-nums outline-none"
+                      @input="updateMealItemGrams(item, $event)"
+                    />
+                    <span class="text-xs text-zinc-500">g</span>
+                  </label>
+                  <button
+                    type="button"
+                    :aria-label="`Remover ${item.name}`"
+                    class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-red-400/10 hover:text-red-300"
+                    @click="mealItems.splice(index, 1)"
+                  >
+                    <Trash2 :size="17" />
+                  </button>
+                </div>
+                <div class="grid grid-cols-2 gap-2 text-xs text-zinc-400 sm:grid-cols-4">
+                  <span>{{ formatMacro(item.calories, 0) }} kcal</span>
+                  <span>Proteína {{ formatMacro(item.protein) }} g</span>
+                  <span>Hidratos {{ formatMacro(item.carbs) }} g</span>
+                  <span>Gordura {{ formatMacro(item.fat) }} g</span>
+                </div>
+              </article>
+              <button
+                type="button"
+                :disabled="mealItems.some((item) => item.grams <= 0)"
+                class="min-h-12 w-full rounded-xl border border-lime-300/30 px-4 py-3 font-semibold text-lime-200 disabled:cursor-not-allowed disabled:opacity-50"
+                @click="saveMealItems"
+              >
+                Guardar refeição no diário
+              </button>
+            </div>
           </div>
           <form class="space-y-4" @submit.prevent="saveFood">
             <label class="block space-y-2">
@@ -770,11 +1025,14 @@ function repeatYesterday(): void {
               <label v-for="macro in macroRows" :key="macro.key" class="space-y-2">
                 <span class="block text-sm text-zinc-300">
                   {{ macro.label }}
-                  <span class="text-zinc-600">{{ macro.key === 'calories' ? '(kcal)' : '(g)' }}</span>
+                  <span class="text-zinc-600">{{
+                    macro.key === 'calories' ? '(kcal)' : '(g)'
+                  }}</span>
                 </span>
                 <input
                   v-model.number="foodForm[macro.key]"
                   type="number"
+                  inputmode="decimal"
                   min="0"
                   step="0.1"
                   required
@@ -786,18 +1044,17 @@ function repeatYesterday(): void {
             <div class="flex gap-3 pt-1">
               <button
                 v-if="
-                  editingFoodId &&
-                  nutrition.foods.find((food) => food.id === editingFoodId)?.custom
+                  editingFoodId && nutrition.foods.find((food) => food.id === editingFoodId)?.custom
                 "
                 type="button"
-                class="flex items-center justify-center gap-2 rounded-xl border border-red-400/20 px-4 py-3 text-sm text-red-300"
+                class="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-400/20 px-4 py-3 text-sm text-red-300"
                 @click="deleteEditingFood"
               >
                 <Trash2 :size="16" /> Apagar
               </button>
               <button
                 type="submit"
-                class="flex flex-1 items-center justify-center gap-2 rounded-xl bg-lime-300 px-4 py-3 font-semibold text-zinc-950"
+                class="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-lime-300 px-4 py-3 font-semibold text-zinc-950"
               >
                 <Check :size="17" /> Guardar
               </button>

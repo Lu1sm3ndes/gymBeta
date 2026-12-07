@@ -42,6 +42,12 @@ per-user row-level security, and creates the public `app-media` bucket with
 user-scoped upload policies. Anonymous sessions are isolated per browser
 installation. Public media URLs can be viewed by anyone who has the URL.
 
+## AI Meal Estimation
+
+Set `GEMINI_API_KEY` as a server-side environment variable in the Vercel project
+settings to enable meal descriptions in the nutrition view. The key is used by
+`api/parse-meal.ts`; do not expose it through a `VITE_` variable.
+
 ### Compile and Hot-Reload for Development
 
 ```sh
