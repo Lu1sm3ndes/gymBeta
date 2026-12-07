@@ -1,0 +1,465 @@
+import { computed, ref, watch } from 'vue'
+import { defineStore } from 'pinia'
+
+export interface WorkoutExercise {
+  id: string
+  name: string
+  equipment: string
+  targetSets: number
+  technicalNote: string
+}
+
+export interface WorkoutRoutine {
+  id: string
+  name: string
+  exercises: WorkoutExercise[]
+}
+
+export interface WorkoutSet {
+  id: string
+  weight: number | null
+  reps: number | null
+  completed: boolean
+}
+
+export interface SessionExercise {
+  exerciseId: string
+  name: string
+  equipment: string
+  technicalNote: string
+  sets: WorkoutSet[]
+}
+
+export interface WorkoutSession {
+  id: string
+  routineId: string
+  routineName: string
+  startedAt: number
+  completedAt: number | null
+  exercises: SessionExercise[]
+}
+
+export interface ExerciseInput {
+  name: string
+  equipment: string
+  targetSets: number
+  technicalNote: string
+}
+
+interface WorkoutState {
+  routines: WorkoutRoutine[]
+  selectedRoutineId: string | null
+  sessions: WorkoutSession[]
+  activeSession: WorkoutSession | null
+}
+
+const STORAGE_KEY = 'gym-macro-tracker:workout'
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function isNonNegativeNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function normalizeExercise(value: unknown): WorkoutExercise | null {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    typeof value.name !== 'string' ||
+    !value.name.trim() ||
+    typeof value.equipment !== 'string' ||
+    !Number.isInteger(value.targetSets) ||
+    (value.targetSets as number) < 1 ||
+    typeof value.technicalNote !== 'string'
+  ) {
+    return null
+  }
+
+  return {
+    id: value.id,
+    name: value.name,
+    equipment: value.equipment,
+    targetSets: value.targetSets as number,
+    technicalNote: value.technicalNote,
+  }
+}
+
+function normalizeRoutine(value: unknown): WorkoutRoutine | null {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    typeof value.name !== 'string' ||
+    !value.name.trim() ||
+    !Array.isArray(value.exercises)
+  ) {
+    return null
+  }
+
+  const exercises = value.exercises.map(normalizeExercise)
+  if (exercises.some((exercise) => exercise === null)) return null
+
+  return {
+    id: value.id,
+    name: value.name,
+    exercises: exercises.filter((exercise): exercise is WorkoutExercise => exercise !== null),
+  }
+}
+
+function normalizeSet(value: unknown): WorkoutSet | null {
+  const weight = isRecord(value) ? value.weight : undefined
+  const reps = isRecord(value) ? value.reps : undefined
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    (weight !== null && !isNonNegativeNumber(weight)) ||
+    (reps !== null && (typeof reps !== 'number' || !Number.isInteger(reps) || reps < 0)) ||
+    typeof value.completed !== 'boolean'
+  ) {
+    return null
+  }
+
+  return {
+    id: value.id,
+    weight,
+    reps,
+    completed: value.completed,
+  }
+}
+
+function normalizeSessionExercise(value: unknown): SessionExercise | null {
+  if (
+    !isRecord(value) ||
+    typeof value.exerciseId !== 'string' ||
+    typeof value.name !== 'string' ||
+    typeof value.equipment !== 'string' ||
+    typeof value.technicalNote !== 'string' ||
+    !Array.isArray(value.sets)
+  ) {
+    return null
+  }
+
+  const sets = value.sets.map(normalizeSet)
+  if (sets.some((set) => set === null)) return null
+
+  return {
+    exerciseId: value.exerciseId,
+    name: value.name,
+    equipment: value.equipment,
+    technicalNote: value.technicalNote,
+    sets: sets.filter((set): set is WorkoutSet => set !== null),
+  }
+}
+
+function normalizeSession(value: unknown): WorkoutSession | null {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    typeof value.routineId !== 'string' ||
+    typeof value.routineName !== 'string' ||
+    typeof value.startedAt !== 'number' ||
+    !Number.isFinite(value.startedAt) ||
+    (value.completedAt !== null &&
+      (typeof value.completedAt !== 'number' || !Number.isFinite(value.completedAt))) ||
+    !Array.isArray(value.exercises)
+  ) {
+    return null
+  }
+
+  const exercises = value.exercises.map(normalizeSessionExercise)
+  if (exercises.some((exercise) => exercise === null)) return null
+
+  return {
+    id: value.id,
+    routineId: value.routineId,
+    routineName: value.routineName,
+    startedAt: value.startedAt,
+    completedAt: value.completedAt,
+    exercises: exercises.filter((exercise): exercise is SessionExercise => exercise !== null),
+  }
+}
+
+function createDefaultState(): WorkoutState {
+  return { routines: [], selectedRoutineId: null, sessions: [], activeSession: null }
+}
+
+function loadWorkout(): WorkoutState {
+  if (typeof window === 'undefined') return createDefaultState()
+
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEY)
+    if (!stored) return createDefaultState()
+
+    const parsed: unknown = JSON.parse(stored)
+    if (
+      isRecord(parsed) &&
+      Array.isArray(parsed.routines) &&
+      Array.isArray(parsed.sessions) &&
+      (parsed.selectedRoutineId === null || typeof parsed.selectedRoutineId === 'string') &&
+      (parsed.activeSession === null || normalizeSession(parsed.activeSession) !== null)
+    ) {
+      const routines = parsed.routines.map(normalizeRoutine)
+      const sessions = parsed.sessions.map(normalizeSession)
+      if (routines.every((routine) => routine !== null) && sessions.every((s) => s !== null)) {
+        const validRoutines = routines.filter(
+          (routine): routine is WorkoutRoutine => routine !== null,
+        )
+        const selectedRoutineId = validRoutines.some(
+          (routine) => routine.id === parsed.selectedRoutineId,
+        )
+          ? parsed.selectedRoutineId
+          : (validRoutines[0]?.id ?? null)
+
+        return {
+          routines: validRoutines,
+          selectedRoutineId,
+          sessions: sessions.filter((session): session is WorkoutSession => session !== null),
+          activeSession: normalizeSession(parsed.activeSession),
+        }
+      }
+    }
+
+    console.error('Stored workout data is invalid. An empty workout plan will be used.')
+  } catch (error) {
+    console.error('Unable to load workout data from localStorage.', error)
+  }
+
+  return createDefaultState()
+}
+
+function newId(): string {
+  return crypto.randomUUID()
+}
+
+function validateExerciseInput(input: ExerciseInput): ExerciseInput {
+  const name = input.name.trim()
+  if (!name) throw new Error('O nome do exercício é obrigatório.')
+  if (!Number.isInteger(input.targetSets) || input.targetSets < 1 || input.targetSets > 20) {
+    throw new Error('Indica entre 1 e 20 séries alvo.')
+  }
+
+  return {
+    name,
+    equipment: input.equipment.trim(),
+    targetSets: input.targetSets,
+    technicalNote: input.technicalNote.trim(),
+  }
+}
+
+export const useWorkoutStore = defineStore('workout', () => {
+  const initialState = loadWorkout()
+  const routines = ref<WorkoutRoutine[]>(initialState.routines)
+  const selectedRoutineId = ref<string | null>(initialState.selectedRoutineId)
+  const sessions = ref<WorkoutSession[]>(initialState.sessions)
+  const activeSession = ref<WorkoutSession | null>(initialState.activeSession)
+  const selectedRoutine = computed(
+    () => routines.value.find((routine) => routine.id === selectedRoutineId.value) ?? null,
+  )
+
+  watch(
+    [routines, selectedRoutineId, sessions, activeSession],
+    () => {
+      if (typeof window === 'undefined') return
+
+      try {
+        const state: WorkoutState = {
+          routines: routines.value,
+          selectedRoutineId: selectedRoutineId.value,
+          sessions: sessions.value,
+          activeSession: activeSession.value,
+        }
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+      } catch (error) {
+        console.error('Unable to save workout data to localStorage.', error)
+      }
+    },
+    { deep: true },
+  )
+
+  function addRoutine(name: string): WorkoutRoutine {
+    const routineName = name.trim()
+    if (!routineName) throw new Error('O nome da rotina é obrigatório.')
+
+    const routine: WorkoutRoutine = { id: newId(), name: routineName, exercises: [] }
+    routines.value.push(routine)
+    selectedRoutineId.value = routine.id
+    return routine
+  }
+
+  function updateRoutine(id: string, name: string): void {
+    const routine = routines.value.find((item) => item.id === id)
+    if (!routine) throw new Error('A rotina selecionada já não existe.')
+
+    const routineName = name.trim()
+    if (!routineName) throw new Error('O nome da rotina é obrigatório.')
+    routine.name = routineName
+  }
+
+  function selectRoutine(id: string): void {
+    if (!routines.value.some((routine) => routine.id === id)) {
+      throw new Error('A rotina selecionada já não existe.')
+    }
+    selectedRoutineId.value = id
+  }
+
+  function removeRoutine(id: string): void {
+    routines.value = routines.value.filter((routine) => routine.id !== id)
+    if (selectedRoutineId.value === id) {
+      selectedRoutineId.value = routines.value[0]?.id ?? null
+    }
+  }
+
+  function addExercise(routineId: string, input: ExerciseInput): WorkoutExercise {
+    const routine = routines.value.find((item) => item.id === routineId)
+    if (!routine) throw new Error('A rotina selecionada já não existe.')
+
+    const exercise: WorkoutExercise = { id: newId(), ...validateExerciseInput(input) }
+    routine.exercises.push(exercise)
+    return exercise
+  }
+
+  function updateExercise(routineId: string, exerciseId: string, input: ExerciseInput): void {
+    const routine = routines.value.find((item) => item.id === routineId)
+    const exercise = routine?.exercises.find((item) => item.id === exerciseId)
+    if (!exercise) throw new Error('O exercício selecionado já não existe.')
+
+    Object.assign(exercise, validateExerciseInput(input))
+  }
+
+  function removeExercise(routineId: string, exerciseId: string): void {
+    const routine = routines.value.find((item) => item.id === routineId)
+    if (!routine) throw new Error('A rotina selecionada já não existe.')
+    routine.exercises = routine.exercises.filter((exercise) => exercise.id !== exerciseId)
+  }
+
+  function startSession(routineId: string): void {
+    if (activeSession.value)
+      throw new Error('Termina ou descarta a sessão atual antes de iniciar outra.')
+    const routine = routines.value.find((item) => item.id === routineId)
+    if (!routine) throw new Error('A rotina selecionada já não existe.')
+    if (routine.exercises.length === 0)
+      throw new Error('Adiciona exercícios à rotina antes de começar.')
+
+    activeSession.value = {
+      id: newId(),
+      routineId: routine.id,
+      routineName: routine.name,
+      startedAt: Date.now(),
+      completedAt: null,
+      exercises: routine.exercises.map((exercise) => ({
+        exerciseId: exercise.id,
+        name: exercise.name,
+        equipment: exercise.equipment,
+        technicalNote: exercise.technicalNote,
+        sets: Array.from({ length: exercise.targetSets }, () => ({
+          id: newId(),
+          weight: null,
+          reps: null,
+          completed: false,
+        })),
+      })),
+    }
+    selectedRoutineId.value = routine.id
+  }
+
+  function updateSet(
+    exerciseId: string,
+    setId: string,
+    updates: Partial<Pick<WorkoutSet, 'weight' | 'reps'>>,
+  ): void {
+    const exercise = activeSession.value?.exercises.find((item) => item.exerciseId === exerciseId)
+    const set = exercise?.sets.find((item) => item.id === setId)
+    if (!set) throw new Error('A série selecionada já não existe.')
+
+    if (updates.weight !== undefined) {
+      if (updates.weight !== null && !isNonNegativeNumber(updates.weight)) {
+        throw new Error('O peso tem de ser um número não negativo.')
+      }
+      set.weight = updates.weight
+    }
+    if (updates.reps !== undefined) {
+      if (updates.reps !== null && (!Number.isInteger(updates.reps) || updates.reps < 0)) {
+        throw new Error('As repetições têm de ser um número inteiro não negativo.')
+      }
+      set.reps = updates.reps
+    }
+  }
+
+  function toggleSetCompleted(exerciseId: string, setId: string): void {
+    const exercise = activeSession.value?.exercises.find((item) => item.exerciseId === exerciseId)
+    const set = exercise?.sets.find((item) => item.id === setId)
+    if (!set) throw new Error('A série selecionada já não existe.')
+    set.completed = !set.completed
+  }
+
+  function finishSession(): WorkoutSession {
+    if (!activeSession.value) throw new Error('Não existe uma sessão ativa.')
+
+    const session: WorkoutSession = {
+      ...activeSession.value,
+      completedAt: Date.now(),
+      exercises: activeSession.value.exercises.map((exercise) => ({
+        ...exercise,
+        sets: exercise.sets.map((set) => ({ ...set })),
+      })),
+    }
+    sessions.value.push(session)
+    activeSession.value = null
+    return session
+  }
+
+  function discardActiveSession(): void {
+    activeSession.value = null
+  }
+
+  function addSet(exerciseId: string): void {
+    const exercise = activeSession.value?.exercises.find((item) => item.exerciseId === exerciseId)
+    if (!exercise) throw new Error('O exercício selecionado já não existe na sessão.')
+    exercise.sets.push({ id: newId(), weight: null, reps: null, completed: false })
+  }
+
+  function removeSet(exerciseId: string, setId: string): void {
+    const exercise = activeSession.value?.exercises.find((item) => item.exerciseId === exerciseId)
+    if (!exercise) throw new Error('O exercício selecionado já não existe na sessão.')
+    if (exercise.sets.length <= 1)
+      throw new Error('Cada exercício tem de manter pelo menos uma série.')
+    exercise.sets = exercise.sets.filter((set) => set.id !== setId)
+  }
+
+  function getLastExerciseReference(exerciseId: string): WorkoutSession | null {
+    return (
+      [...sessions.value]
+        .filter((session) => session.completedAt !== null)
+        .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
+        .find((session) =>
+          session.exercises.some(
+            (exercise) => exercise.exerciseId === exerciseId && exercise.sets.length > 0,
+          ),
+        ) ?? null
+    )
+  }
+
+  return {
+    routines,
+    selectedRoutineId,
+    selectedRoutine,
+    sessions,
+    activeSession,
+    addRoutine,
+    updateRoutine,
+    selectRoutine,
+    removeRoutine,
+    addExercise,
+    updateExercise,
+    removeExercise,
+    startSession,
+    updateSet,
+    toggleSetCompleted,
+    finishSession,
+    discardActiveSession,
+    addSet,
+    removeSet,
+    getLastExerciseReference,
+  }
+})
