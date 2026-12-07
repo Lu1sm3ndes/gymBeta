@@ -1,6 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { Semester } from '../../settings/stores/useSettingsStore'
+import { createId } from '../../../utils/createId'
 
 export type TaskCategory = 'Uni' | 'Geral'
 
@@ -109,7 +110,7 @@ export const useTasksStore = defineStore('tasks', () => {
     if (!title) throw new Error('A task title is required.')
 
     tasks.value.push({
-      id: crypto.randomUUID(),
+      id: createId(),
       title,
       category: input.category,
       semester: input.semester,

@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { createId } from '../../../utils/createId'
 
 export interface WorkoutExercise {
   id: string
@@ -228,10 +229,6 @@ function loadWorkout(): WorkoutState {
   return createDefaultState()
 }
 
-function newId(): string {
-  return crypto.randomUUID()
-}
-
 function validateExerciseInput(input: ExerciseInput): ExerciseInput {
   const name = input.name.trim()
   if (!name) throw new Error('O nome do exercício é obrigatório.')
@@ -281,7 +278,7 @@ export const useWorkoutStore = defineStore('workout', () => {
     const routineName = name.trim()
     if (!routineName) throw new Error('O nome da rotina é obrigatório.')
 
-    const routine: WorkoutRoutine = { id: newId(), name: routineName, exercises: [] }
+    const routine: WorkoutRoutine = { id: createId(), name: routineName, exercises: [] }
     routines.value.push(routine)
     selectedRoutineId.value = routine.id
     return routine
@@ -314,7 +311,7 @@ export const useWorkoutStore = defineStore('workout', () => {
     const routine = routines.value.find((item) => item.id === routineId)
     if (!routine) throw new Error('A rotina selecionada já não existe.')
 
-    const exercise: WorkoutExercise = { id: newId(), ...validateExerciseInput(input) }
+    const exercise: WorkoutExercise = { id: createId(), ...validateExerciseInput(input) }
     routine.exercises.push(exercise)
     return exercise
   }
@@ -342,7 +339,7 @@ export const useWorkoutStore = defineStore('workout', () => {
       throw new Error('Adiciona exercícios à rotina antes de começar.')
 
     activeSession.value = {
-      id: newId(),
+      id: createId(),
       routineId: routine.id,
       routineName: routine.name,
       startedAt: Date.now(),
@@ -353,7 +350,7 @@ export const useWorkoutStore = defineStore('workout', () => {
         equipment: exercise.equipment,
         technicalNote: exercise.technicalNote,
         sets: Array.from({ length: exercise.targetSets }, () => ({
-          id: newId(),
+          id: createId(),
           weight: null,
           reps: null,
           completed: false,
@@ -416,7 +413,7 @@ export const useWorkoutStore = defineStore('workout', () => {
   function addSet(exerciseId: string): void {
     const exercise = activeSession.value?.exercises.find((item) => item.exerciseId === exerciseId)
     if (!exercise) throw new Error('O exercício selecionado já não existe na sessão.')
-    exercise.sets.push({ id: newId(), weight: null, reps: null, completed: false })
+    exercise.sets.push({ id: createId(), weight: null, reps: null, completed: false })
   }
 
   function removeSet(exerciseId: string, setId: string): void {

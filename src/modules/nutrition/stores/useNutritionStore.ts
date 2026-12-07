@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { createId } from '../../../utils/createId'
 
 export type NutritionMacro = 'calories' | 'protein' | 'carbs' | 'fat'
 export type Meal = 'Pequeno-almoço' | 'Almoço' | 'Lanche' | 'Jantar' | 'Ceia'
@@ -180,10 +181,6 @@ function loadNutrition(): NutritionState {
   return { foods: defaults, entries: [] }
 }
 
-function newId(): string {
-  return crypto.randomUUID()
-}
-
 export const useNutritionStore = defineStore('nutrition', () => {
   const initialState = loadNutrition()
   const foods = ref<Food[]>(initialState.foods)
@@ -224,7 +221,7 @@ export const useNutritionStore = defineStore('nutrition', () => {
       throw new Error('Os valores nutricionais têm de ser números não negativos.')
     }
 
-    const food: Food = { ...input, id: newId(), name, favorite: false, custom: true }
+    const food: Food = { ...input, id: createId(), name, favorite: false, custom: true }
     foods.value.push(food)
     return food
   }
@@ -269,7 +266,7 @@ export const useNutritionStore = defineStore('nutrition', () => {
 
     const factor = input.grams / 100
     const entry: FoodEntry = {
-      id: newId(),
+      id: createId(),
       foodId: food.id,
       foodName: food.name,
       date: input.date,
@@ -293,7 +290,7 @@ export const useNutritionStore = defineStore('nutrition', () => {
 
     const duplicate: FoodEntry = {
       ...entry,
-      id: newId(),
+      id: createId(),
       createdAt: Date.now(),
     }
     entries.value.push(duplicate)

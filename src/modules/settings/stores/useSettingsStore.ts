@@ -1,5 +1,6 @@
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { createId } from '../../../utils/createId'
 
 export interface DailyGoals {
   calories: number
@@ -188,7 +189,7 @@ export const useSettingsStore = defineStore('settings', () => {
     if (!courseName) return false
 
     courses.value.push({
-      id: crypto.randomUUID(),
+      id: createId(),
       name: courseName,
       semester,
       evaluationMethod: 'Exame Final',

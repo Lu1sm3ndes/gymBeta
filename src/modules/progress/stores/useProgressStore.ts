@@ -1,5 +1,6 @@
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { createId } from '../../../utils/createId'
 
 export interface WeighIn {
   id: string
@@ -159,10 +160,6 @@ function loadProgress(): ProgressState {
   return { weighIns: [], goals: [] }
 }
 
-function newId(): string {
-  return crypto.randomUUID()
-}
-
 function validateWeighIn(input: WeighInInput): WeighInInput {
   if (!isValidDate(input.date)) throw new Error('Seleciona uma data válida.')
   if (!isNonNegativeNumber(input.weight) || input.weight === 0) {
@@ -225,7 +222,7 @@ export const useProgressStore = defineStore('progress', () => {
   )
 
   function addWeighIn(input: WeighInInput): WeighIn {
-    const weighIn: WeighIn = { id: newId(), ...validateWeighIn(input) }
+    const weighIn: WeighIn = { id: createId(), ...validateWeighIn(input) }
     weighIns.value.push(weighIn)
     return weighIn
   }
@@ -243,11 +240,11 @@ export const useProgressStore = defineStore('progress', () => {
   function addGoal(input: ProgressGoalInput): ProgressGoal {
     const validInput = validateGoal(input)
     const goal: ProgressGoal = {
-      id: newId(),
+      id: createId(),
       ...validInput,
       milestones: validInput.milestones.map((milestone) => ({
         ...milestone,
-        id: newId(),
+        id: createId(),
       })),
       completed: false,
     }
@@ -267,7 +264,7 @@ export const useProgressStore = defineStore('progress', () => {
     goal.milestones =
       validInput.type === 'milestones'
         ? validInput.milestones.map((milestone, index) => ({
-            id: goal.milestones[index]?.id ?? newId(),
+            id: goal.milestones[index]?.id ?? createId(),
             title: milestone.title,
             completed: goal.milestones[index]?.completed ?? milestone.completed,
           }))
