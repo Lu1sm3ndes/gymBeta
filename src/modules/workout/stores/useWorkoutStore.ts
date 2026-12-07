@@ -2,6 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { createId } from '../../../utils/createId'
 import { createOfflineSync } from '../../../lib/offlineSync'
+import { getProfileStorageKey } from '../../../lib/profileData'
 
 export interface WorkoutExercise {
   id: string
@@ -202,7 +203,9 @@ function loadWorkout(): WorkoutState {
   if (typeof window === 'undefined') return createDefaultState()
 
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY)
+    const storageKey = getProfileStorageKey(STORAGE_KEY)
+    if (!storageKey) return createDefaultState()
+    const stored = window.localStorage.getItem(storageKey)
     if (!stored) return createDefaultState()
 
     const parsed: unknown = JSON.parse(stored)
@@ -269,6 +272,7 @@ export const useWorkoutStore = defineStore('workout', () => {
   const sync = createOfflineSync<WorkoutState>({
     moduleKey: 'workout',
     storageKey: STORAGE_KEY,
+    loadState: loadWorkout,
     getState: () => ({
       routines: routines.value,
       selectedRoutineId: selectedRoutineId.value,

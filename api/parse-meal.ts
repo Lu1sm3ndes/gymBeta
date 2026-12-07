@@ -1,3 +1,5 @@
+import { authorizeAiRequest, consumeDailyAiQuota } from './aiAccess.ts'
+
   interface ApiRequest {
     method?: string
     body?: unknown
@@ -116,9 +118,30 @@
       }
 
       const mealText = req.body.text.trim()
+      const authorization = await authorizeAiRequest(req)
+      if (!authorization.ok) {
+        res.status(authorization.status).json({ error: authorization.error })
+        return
+      }
+
       const apiKey = process.env.GEMINI_API_KEY?.trim()
       if (!apiKey) {
         res.status(500).json({ error: 'A chave da API Gemini não está configurada no servidor.' })
+        return
+      }
+
+      const quota = await consumeDailyAiQuota(
+        authorization.value.service,
+        authorization.value.profile.profile_slug,
+        'parse-meal',
+        8,
+      )
+      if (quota === 'limited') {
+        res.status(429).json({ error: 'Atingiste o limite diário de 8 pedidos para esta função.' })
+        return
+      }
+      if (quota === 'unavailable') {
+        res.status(503).json({ error: 'Não foi possível verificar o limite diário de pedidos.' })
         return
       }
 

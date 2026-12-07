@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { ChevronDown, ImagePlus, Plus, Trash2 } from 'lucide-vue-next'
 import { createId } from '../../../utils/createId'
+import { profileSession } from '../../../lib/auth'
 import {
   MEALS,
   useNutritionStore,
@@ -23,6 +24,11 @@ interface MealDraftItem {
 
 type ApiMealItem = Omit<MealDraftItem, 'id'>
 
+interface MealSuggestion {
+  title: string
+  items: ApiMealItem[]
+}
+
 const nutrition = useNutritionStore()
 const settings = useSettingsStore()
 const today = new Date()
@@ -32,6 +38,9 @@ const mealDescription = ref('')
 const mealItems = ref<MealDraftItem[]>([])
 const mealParseError = ref('')
 const mealParseLoading = ref(false)
+const mealSuggestions = ref<MealSuggestion[]>([])
+const suggestionError = ref('')
+const suggestionLoading = ref(false)
 const notice = ref('')
 const mealOptions = MEALS.filter((meal) => meal !== 'Ceia')
 
@@ -155,11 +164,114 @@ function isApiMealItem(value: unknown): value is ApiMealItem {
   )
 }
 
+function isMealSuggestion(value: unknown): value is MealSuggestion {
+  return (
+    isRecord(value) &&
+    typeof value.title === 'string' &&
+    Array.isArray(value.items) &&
+    value.items.length > 0 &&
+    value.items.every(isApiMealItem)
+  )
+}
+
+function suggestionTotals(suggestion: MealSuggestion): {
+  calories: number
+  protein: number
+  carbs: number
+  fat: number
+} {
+  return suggestion.items.reduce(
+    (total, item) => ({
+      calories: total.calories + item.calories,
+      protein: total.protein + item.protein,
+      carbs: total.carbs + item.carbs,
+      fat: total.fat + item.fat,
+    }),
+    { calories: 0, protein: 0, carbs: 0, fat: 0 },
+  )
+}
+
+async function suggestMeals(): Promise<void> {
+  suggestionError.value = ''
+  mealSuggestions.value = []
+  const sessionProfile = profileSession.value
+  if (!sessionProfile?.accessCode) {
+    suggestionError.value = 'Inicia sessão para pedir sugestões de refeição.'
+    return
+  }
+
+  suggestionLoading.value = true
+  try {
+    const response = await fetch('/api/suggest-meal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profileSlug: sessionProfile.slug,
+        accessCode: sessionProfile.accessCode,
+        mealType: selectedMeal.value,
+        remaining: {
+          calories: Math.max(0, settings.dailyGoals.calories - totals.value.calories),
+          protein: Math.max(0, settings.dailyGoals.protein - totals.value.protein),
+          carbs: Math.max(0, settings.dailyGoals.carbs - totals.value.carbs),
+          fat: Math.max(0, settings.dailyGoals.fat - totals.value.fat),
+        },
+      }),
+    })
+    let result: unknown
+    try {
+      result = await response.json()
+    } catch (error) {
+      throw new Error('O servidor devolveu uma resposta inválida. Tenta novamente.', {
+        cause: error,
+      })
+    }
+
+    if (!response.ok) {
+      const message =
+        isRecord(result) && typeof result.error === 'string'
+          ? result.error
+          : 'Não foi possível gerar sugestões de refeição.'
+      throw new Error(message)
+    }
+    if (
+      !isRecord(result) ||
+      !Array.isArray(result.options) ||
+      result.options.length !== 2 ||
+      !result.options.every(isMealSuggestion)
+    ) {
+      throw new Error('A resposta da IA não contém duas sugestões válidas.')
+    }
+    mealSuggestions.value = result.options
+  } catch (error) {
+    suggestionError.value =
+      error instanceof TypeError
+        ? 'Sem ligação à internet. Tenta novamente quando estiveres online.'
+        : error instanceof Error
+          ? error.message
+          : 'Não foi possível gerar sugestões de refeição.'
+  } finally {
+    suggestionLoading.value = false
+  }
+}
+
+function loadMealSuggestion(suggestion: MealSuggestion): void {
+  selectedDate.value = localDate(new Date())
+  mealItems.value = suggestion.items.map((item) => ({ id: createId(), ...item }))
+  mealParseError.value = ''
+  suggestionError.value = ''
+  notice.value = `${suggestion.title} carregada na pré-visualização.`
+}
+
 async function calculateMeal(): Promise<void> {
   mealParseError.value = ''
   const text = mealDescription.value.trim()
   if (!text) {
     mealParseError.value = 'Descreve a refeição antes de calcular.'
+    return
+  }
+  const sessionProfile = profileSession.value
+  if (!sessionProfile?.accessCode) {
+    mealParseError.value = 'Inicia sessão para calcular os valores com IA.'
     return
   }
 
@@ -168,7 +280,12 @@ async function calculateMeal(): Promise<void> {
     const response = await fetch('/api/parse-meal', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, mealType: selectedMeal.value }),
+      body: JSON.stringify({
+        text,
+        mealType: selectedMeal.value,
+        profileSlug: sessionProfile.slug,
+        accessCode: sessionProfile.accessCode,
+      }),
     })
     let result: unknown
     try {
@@ -370,6 +487,51 @@ function deleteEntry(entry: FoodEntry): void {
       >
         {{ mealParseLoading ? 'A calcular...' : 'Calcular com IA' }}
       </button>
+
+      <button
+        v-if="selectedDate === localDate(today)"
+        type="button"
+        :disabled="suggestionLoading"
+        class="flex min-h-11 w-full items-center justify-center rounded-xl border border-zinc-700 px-4 py-2.5 text-center text-sm font-medium text-zinc-300 transition hover:border-lime-300/60 hover:text-lime-200 disabled:cursor-not-allowed disabled:opacity-50"
+        @click="suggestMeals"
+      >
+        {{ suggestionLoading ? 'A procurar opções…' : 'Sugerir refeição para fechar o dia' }}
+      </button>
+      <p v-if="suggestionError" role="alert" class="text-sm text-red-300">
+        {{ suggestionError }}
+      </p>
+      <div v-if="mealSuggestions.length" class="min-w-0 space-y-3">
+        <h3 class="text-sm font-semibold text-zinc-200">Sugestões para {{ selectedMeal }}</h3>
+        <article
+          v-for="suggestion in mealSuggestions"
+          :key="suggestion.title"
+          class="min-w-0 space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950 p-3 sm:p-4"
+        >
+          <div class="flex min-w-0 items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h4 class="break-words text-sm font-semibold text-zinc-100">{{ suggestion.title }}</h4>
+              <ul class="mt-2 space-y-1 text-xs leading-5 text-zinc-400">
+                <li v-for="item in suggestion.items" :key="`${item.name}-${item.grams}`" class="break-words">
+                  {{ item.name }} · {{ formatMacro(item.grams) }} g
+                </li>
+              </ul>
+              <p class="mt-2 text-xs tabular-nums text-zinc-500">
+                {{ formatMacro(suggestionTotals(suggestion).calories, 0) }} kcal · P
+                {{ formatMacro(suggestionTotals(suggestion).protein) }} g · HC
+                {{ formatMacro(suggestionTotals(suggestion).carbs) }} g · G
+                {{ formatMacro(suggestionTotals(suggestion).fat) }} g
+              </p>
+            </div>
+            <button
+              type="button"
+              class="min-h-10 shrink-0 rounded-lg bg-lime-300 px-3 py-2 text-xs font-semibold text-zinc-950 hover:bg-lime-200"
+              @click="loadMealSuggestion(suggestion)"
+            >
+              Pré-visualizar
+            </button>
+          </div>
+        </article>
+      </div>
 
       <p v-if="mealParseError" role="alert" class="text-sm text-red-300">
         {{ mealParseError }}

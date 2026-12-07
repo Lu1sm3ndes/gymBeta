@@ -2,6 +2,8 @@ import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { createId } from '../../../utils/createId'
 import { createOfflineSync } from '../../../lib/offlineSync'
+import { getProfileStorageKey } from '../../../lib/profileData'
+import { profileSession } from '../../../lib/auth'
 
 export interface DailyGoals {
   calories: number
@@ -66,10 +68,11 @@ function createDefaultCourses(): Course[] {
 }
 
 function createDefaultState(): SettingsState {
+  const profile = profileSession.value
   return {
     gymName: 'Sports Place · Braga',
     equipmentBrand: 'Precor',
-    dailyGoals: {
+    dailyGoals: profile?.dailyGoals ?? {
       calories: 2000,
       protein: 150,
       carbs: 200,
@@ -77,7 +80,7 @@ function createDefaultState(): SettingsState {
     },
     currentWeight: null,
     targetWeight: null,
-    coachNotes: '',
+    coachNotes: profile?.notes ?? '',
     courses: createDefaultCourses(),
   }
 }
@@ -196,7 +199,9 @@ function loadSettings(): SettingsState {
   if (typeof window === 'undefined') return createDefaultState()
 
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY)
+    const storageKey = getProfileStorageKey(STORAGE_KEY)
+    if (!storageKey) return createDefaultState()
+    const stored = window.localStorage.getItem(storageKey)
     if (!stored) return createDefaultState()
 
     const parsed: unknown = JSON.parse(stored)
@@ -266,6 +271,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const sync = createOfflineSync<SettingsState>({
     moduleKey: 'settings',
     storageKey: STORAGE_KEY,
+    loadState: loadSettings,
     getState: () => ({
       gymName: gymName.value,
       equipmentBrand: equipmentBrand.value,

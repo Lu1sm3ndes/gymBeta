@@ -1,7 +1,24 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { ChevronRight, CloudUpload, Copy, Download, Plus, Trash2, Upload, UserRound } from 'lucide-vue-next'
+import { computed, onMounted, ref } from 'vue'
+import {
+  ChevronRight,
+  CloudUpload,
+  Copy,
+  Download,
+  LogOut,
+  Plus,
+  Trash2,
+  Upload,
+  UserRound,
+} from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
+import {
+  authSession,
+  profileSession,
+  refreshProfileSession,
+  signOutCurrentSession,
+} from '../../../lib/auth'
+import { getProfileStorageKey } from '../../../lib/profileData'
 import {
   getCourseGradeSummary,
   isValidSettingsState,
@@ -42,6 +59,29 @@ const nutrition = useNutritionStore()
 const workout = useWorkoutStore()
 const tasks = useTasksStore()
 const progress = useProgressStore()
+const currentAccountName = computed(() => profileSession.value?.displayName ?? 'Conta autenticada')
+const isAdmin = computed(() => profileSession.value?.role === 'admin')
+interface ManagedProfile {
+  profile_slug: string
+  display_name: string
+  role: 'admin' | 'user'
+  daily_goals: DailyGoals
+  notes: string
+}
+const managedProfiles = ref<ManagedProfile[]>([])
+const newUserName = ref('')
+const newUserPassword = ref('')
+const newUserGoals = ref<DailyGoals>({
+  calories: 2000,
+  protein: 150,
+  carbs: 200,
+  fat: 65,
+})
+const passwordDrafts = ref<Record<string, string>>({})
+const adminGoalKeys = ['calories', 'protein', 'carbs', 'fat'] as const
+const userManagementMessage = ref('')
+const userManagementError = ref('')
+const isManagingUsers = ref(false)
 const syncKeyDraft = ref(profileSyncKey.value)
 const syncMessage = ref('')
 const backupMessage = ref('')
@@ -63,6 +103,7 @@ const newCourseNames = ref<Record<Semester, string>>({
 })
 const semesters: Semester[] = ['1.º Semestre', '2.º Semestre']
 const courseMessage = ref('')
+const isSigningOut = ref(false)
 const backupKeys = [
   SETTINGS_KEY,
   NUTRITION_KEY,
@@ -70,6 +111,132 @@ const backupKeys = [
   TASKS_KEY,
   PROGRESS_KEY,
 ] as const
+
+async function requestAdminUsers(
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  body?: Record<string, unknown>,
+): Promise<unknown> {
+  const token = authSession.value?.access_token
+  if (!token) throw new Error('A sessão expirou. Inicia sessão novamente.')
+  const response = await fetch('/api/admin-users', {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  let result: unknown
+  try {
+    result = await response.json()
+  } catch (error) {
+    throw new Error('O servidor devolveu uma resposta inválida.', { cause: error })
+  }
+  if (!response.ok) {
+    const message =
+      typeof result === 'object' &&
+      result !== null &&
+      'error' in result &&
+      typeof result.error === 'string'
+        ? result.error
+        : 'Não foi possível gerir os utilizadores.'
+    throw new Error(message)
+  }
+  return result
+}
+
+async function loadManagedProfiles(): Promise<void> {
+  if (!isAdmin.value) return
+  try {
+    const result = await requestAdminUsers('GET')
+    if (
+      typeof result !== 'object' ||
+      result === null ||
+      !('profiles' in result) ||
+      !Array.isArray(result.profiles)
+    ) {
+      throw new Error('O servidor devolveu uma lista de utilizadores inválida.')
+    }
+    managedProfiles.value = result.profiles as ManagedProfile[]
+  } catch (error) {
+    userManagementError.value =
+      error instanceof Error ? error.message : 'Não foi possível carregar os utilizadores.'
+  }
+}
+
+onMounted(() => {
+  void loadManagedProfiles()
+})
+
+async function createManagedProfile(): Promise<void> {
+  userManagementError.value = ''
+  userManagementMessage.value = ''
+  isManagingUsers.value = true
+  try {
+    await requestAdminUsers('POST', {
+      name: newUserName.value,
+      password: newUserPassword.value,
+      dailyGoals: newUserGoals.value,
+    })
+    newUserName.value = ''
+    newUserPassword.value = ''
+    await loadManagedProfiles()
+    userManagementMessage.value = 'Utilizador criado.'
+  } catch (error) {
+    userManagementError.value =
+      error instanceof Error ? error.message : 'Não foi possível criar o utilizador.'
+  } finally {
+    isManagingUsers.value = false
+  }
+}
+
+async function changeManagedPassword(profile: ManagedProfile): Promise<void> {
+  userManagementError.value = ''
+  userManagementMessage.value = ''
+  isManagingUsers.value = true
+  try {
+    await requestAdminUsers('PUT', {
+      profile_slug: profile.profile_slug,
+      password: passwordDrafts.value[profile.profile_slug] ?? '',
+    })
+    passwordDrafts.value[profile.profile_slug] = ''
+    if (profile.profile_slug === profileSession.value?.slug) await refreshProfileSession()
+    userManagementMessage.value = `Password atualizada para ${profile.display_name}.`
+  } catch (error) {
+    userManagementError.value =
+      error instanceof Error ? error.message : 'Não foi possível alterar a password.'
+  } finally {
+    isManagingUsers.value = false
+  }
+}
+
+async function removeManagedProfile(profile: ManagedProfile): Promise<void> {
+  if (!window.confirm(`Remover a conta de ${profile.display_name}? Esta ação não pode ser anulada.`)) {
+    return
+  }
+  userManagementError.value = ''
+  userManagementMessage.value = ''
+  isManagingUsers.value = true
+  try {
+    await requestAdminUsers('DELETE', { profile_slug: profile.profile_slug })
+    managedProfiles.value = managedProfiles.value.filter(
+      (item) => item.profile_slug !== profile.profile_slug,
+    )
+    userManagementMessage.value = `Utilizador ${profile.display_name} removido.`
+  } catch (error) {
+    userManagementError.value =
+      error instanceof Error ? error.message : 'Não foi possível remover o utilizador.'
+  } finally {
+    isManagingUsers.value = false
+  }
+}
+
+function updateNewUserGoal(key: keyof DailyGoals, event: Event): void {
+  const input = event.currentTarget
+  if (!(input instanceof HTMLInputElement)) return
+  const value = Number(input.value)
+  if (Number.isFinite(value) && value >= 0) newUserGoals.value[key] = value
+}
 
 function updateGoal(key: keyof DailyGoals, event: Event): void {
   const input = event.currentTarget
@@ -173,6 +340,15 @@ async function synchronizeNow(): Promise<void> {
   }
 }
 
+async function signOut(): Promise<void> {
+  isSigningOut.value = true
+  try {
+    await signOutCurrentSession()
+  } finally {
+    isSigningOut.value = false
+  }
+}
+
 function exportBackup(): void {
   try {
     const backup = {
@@ -254,13 +430,16 @@ async function importBackup(event: Event): Promise<void> {
     if (!window.confirm('Substituir todos os dados atuais pelos dados desta cópia?')) return
 
     const stateByKey = new Map<string, unknown>([
-      [SETTINGS_KEY, parsed.states.settings],
-      [NUTRITION_KEY, parsed.states.nutrition],
-      [WORKOUT_KEY, parsed.states.workout],
-      [TASKS_KEY, parsed.states.tasks],
-      [PROGRESS_KEY, parsed.states.progress],
+      [getRequiredProfileStorageKey(SETTINGS_KEY), parsed.states.settings],
+      [getRequiredProfileStorageKey(NUTRITION_KEY), parsed.states.nutrition],
+      [getRequiredProfileStorageKey(WORKOUT_KEY), parsed.states.workout],
+      [getRequiredProfileStorageKey(TASKS_KEY), parsed.states.tasks],
+      [getRequiredProfileStorageKey(PROGRESS_KEY), parsed.states.progress],
     ])
-    const storedKeys = backupKeys.flatMap((key) => [key, `${key}:updated_at`])
+    const storedKeys = backupKeys.flatMap((key) => {
+      const scopedKey = getRequiredProfileStorageKey(key)
+      return [scopedKey, `${scopedKey}:updated_at`]
+    })
     const originalValues = new Map(
       storedKeys.map((key) => [key, window.localStorage.getItem(key)] as const),
     )
@@ -288,6 +467,12 @@ async function importBackup(event: Event): Promise<void> {
   } finally {
     input.value = ''
   }
+}
+
+function getRequiredProfileStorageKey(baseKey: string): string {
+  const key = getProfileStorageKey(baseKey)
+  if (!key) throw new Error('Inicia sessão antes de importar uma cópia de segurança.')
+  return key
 }
 </script>
 
@@ -362,6 +547,154 @@ async function importBackup(event: Event): Promise<void> {
       </button>
       <p v-if="syncMessage" role="status" aria-live="polite" class="text-sm text-zinc-400">
         {{ syncMessage }}
+      </p>
+    </section>
+
+    <section
+      aria-labelledby="account-session-title"
+      class="space-y-3 rounded-3xl border border-zinc-800 bg-zinc-900 p-5"
+    >
+      <div>
+        <h2 id="account-session-title" class="text-lg font-semibold">Conta privada</h2>
+        <p class="mt-1 text-sm text-zinc-400">{{ currentAccountName }}</p>
+        <p class="mt-1 text-sm text-zinc-500">
+          Para mudar de conta, termina a sessão e entra com outro nome.
+        </p>
+      </div>
+      <button
+        type="button"
+        :disabled="isSigningOut"
+        class="flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-700 px-3 py-3 text-sm font-medium text-zinc-300 transition hover:border-red-400/50 hover:text-red-200 disabled:opacity-50"
+        @click="signOut"
+      >
+        <LogOut :size="17" />
+        {{ isSigningOut ? 'A terminar sessão…' : 'Sair / Trocar conta' }}
+      </button>
+    </section>
+
+    <section
+      v-if="isAdmin"
+      aria-labelledby="user-management-title"
+      class="min-w-0 space-y-4 rounded-3xl border border-lime-300/20 bg-zinc-900 p-4 sm:p-5"
+    >
+      <div>
+        <h2 id="user-management-title" class="text-lg font-semibold">Gestão de Utilizadores</h2>
+        <p class="mt-1 text-sm text-zinc-500">
+          Cria contas privadas e gere as palavras-passe e metas iniciais.
+        </p>
+      </div>
+
+      <form class="min-w-0 space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950 p-3 sm:p-4" @submit.prevent="createManagedProfile">
+        <h3 class="text-sm font-semibold text-zinc-200">Criar utilizador</h3>
+        <div class="grid min-w-0 gap-3 sm:grid-cols-2">
+          <label class="min-w-0 space-y-1.5">
+            <span class="text-xs text-zinc-400">Nome</span>
+            <input
+              v-model="newUserName"
+              type="text"
+              required
+              maxlength="64"
+              autocomplete="off"
+              class="w-full min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-base outline-none focus:border-lime-300"
+            />
+          </label>
+          <label class="min-w-0 space-y-1.5">
+            <span class="text-xs text-zinc-400">Password</span>
+            <input
+              v-model="newUserPassword"
+              type="password"
+              required
+              minlength="8"
+              maxlength="128"
+              autocomplete="new-password"
+              class="w-full min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-base outline-none focus:border-lime-300"
+            />
+          </label>
+        </div>
+
+        <p class="text-xs font-medium text-zinc-400">Metas iniciais</p>
+        <div class="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
+          <label v-for="goal in adminGoalKeys" :key="goal" class="min-w-0 space-y-1">
+            <span class="text-xs text-zinc-500">{{ goal === 'calories' ? 'kcal' : goal === 'protein' ? 'Proteína (g)' : goal === 'carbs' ? 'Hidratos (g)' : 'Gordura (g)' }}</span>
+            <input
+              :value="newUserGoals[goal]"
+              type="number"
+              inputmode="decimal"
+              min="0"
+              step="1"
+              class="w-full min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-2.5 text-base tabular-nums outline-none focus:border-lime-300"
+              @input="updateNewUserGoal(goal, $event)"
+            />
+          </label>
+        </div>
+        <button
+          type="submit"
+          :disabled="isManagingUsers"
+          class="min-h-11 w-full rounded-xl bg-lime-300 px-4 py-2.5 text-sm font-semibold text-zinc-950 disabled:opacity-50"
+        >
+          Criar conta
+        </button>
+      </form>
+
+      <div class="space-y-3">
+        <h3 class="text-sm font-semibold text-zinc-200">Contas existentes</h3>
+        <p v-if="!managedProfiles.length" class="text-sm text-zinc-500">
+          Ainda não existem contas para apresentar.
+        </p>
+        <article
+          v-for="profile in managedProfiles"
+          :key="profile.profile_slug"
+          class="min-w-0 space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950 p-3 sm:p-4"
+        >
+          <div class="flex min-w-0 items-start justify-between gap-3">
+            <div class="min-w-0">
+              <p class="break-words font-medium text-zinc-100">{{ profile.display_name }}</p>
+              <p class="mt-0.5 break-all font-mono text-xs text-zinc-500">
+                {{ profile.profile_slug }} · {{ profile.role }}
+              </p>
+            </div>
+            <button
+              v-if="profile.role !== 'admin'"
+              type="button"
+              :disabled="isManagingUsers"
+              :aria-label="`Remover ${profile.display_name}`"
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-red-400/10 hover:text-red-300 disabled:opacity-50"
+              @click="removeManagedProfile(profile)"
+            >
+              <Trash2 :size="17" />
+            </button>
+          </div>
+          <p class="break-words text-xs text-zinc-400">
+            Metas: {{ profile.daily_goals.calories }} kcal · P {{ profile.daily_goals.protein }} g ·
+            HC {{ profile.daily_goals.carbs }} g · G {{ profile.daily_goals.fat }} g
+          </p>
+          <div class="flex min-w-0 gap-2">
+            <input
+              v-model="passwordDrafts[profile.profile_slug]"
+              type="password"
+              minlength="8"
+              maxlength="128"
+              autocomplete="new-password"
+              :aria-label="`Nova password para ${profile.display_name}`"
+              placeholder="Nova password"
+              class="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-base outline-none focus:border-lime-300"
+            />
+            <button
+              type="button"
+              :disabled="isManagingUsers || !passwordDrafts[profile.profile_slug]"
+              class="shrink-0 rounded-lg border border-zinc-700 px-3 py-2 text-sm font-medium text-zinc-300 disabled:opacity-40"
+              @click="changeManagedPassword(profile)"
+            >
+              Guardar
+            </button>
+          </div>
+        </article>
+      </div>
+      <p v-if="userManagementMessage" role="status" aria-live="polite" class="text-sm text-lime-200">
+        {{ userManagementMessage }}
+      </p>
+      <p v-if="userManagementError" role="alert" class="text-sm text-red-300">
+        {{ userManagementError }}
       </p>
     </section>
 

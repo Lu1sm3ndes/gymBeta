@@ -1,0 +1,94 @@
+batch_id: "B02"
+completed_tasks: []
+blocked_tasks:
+  - task_id: "002-profile-data-isolation"
+    reason: "Source implementation and build checks pass, but the Supabase RPC and policies cannot be runtime-verified without a safe configured Supabase project."
+    required_task_ids: []
+files_changed:
+  002-profile-data-isolation:
+    - file: "src/lib/auth.ts"
+      change_type: "modified"
+      description: "Derives the active profile slug from the authenticated synthetic email identity."
+    - file: "src/lib/profileData.ts"
+      change_type: "created"
+      description: "Scopes browser storage by profile and migrates legacy local state to luis only."
+    - file: "src/lib/offlineSync.ts"
+      change_type: "modified"
+      description: "Scopes cloud state and new media paths by profile slug while retaining sync-key behavior and handling account changes."
+    - file: "src/modules/nutrition/stores/useNutritionStore.ts"
+      change_type: "modified"
+      description: "Reads nutrition state from the active profile's browser namespace."
+    - file: "src/modules/progress/stores/useProgressStore.ts"
+      change_type: "modified"
+      description: "Reads progress state from the active profile's browser namespace."
+    - file: "src/modules/settings/stores/useSettingsStore.ts"
+      change_type: "modified"
+      description: "Reads settings state from the active profile's browser namespace."
+    - file: "src/modules/tasks/stores/useTasksStore.ts"
+      change_type: "modified"
+      description: "Reads task state from the active profile's browser namespace."
+    - file: "src/modules/workout/stores/useWorkoutStore.ts"
+      change_type: "modified"
+      description: "Reads workout state from the active profile's browser namespace."
+    - file: "src/modules/dashboard/views/DashboardView.vue"
+      change_type: "modified"
+      description: "Scopes the cached Coach analysis by profile and reloads it when account identity changes."
+    - file: "src/modules/settings/views/SettingsView.vue"
+      change_type: "modified"
+      description: "Imports backup data into profile-scoped browser keys."
+    - file: "supabase/migrations/add_profiles.sql"
+      change_type: "created"
+      description: "Adds profile ownership, migrates existing app-state rows to luis, and restricts state/media writes to the authenticated owner."
+    - file: "README.md"
+      change_type: "modified"
+      description: "Documents migration ordering, profile linkage, and existing public media URL behavior."
+upstream_artifacts_consumed:
+  002-profile-data-isolation:
+    - artifact: ".github/modernize/private-profiles-meal-suggestions/plan.md"
+      used_for: "Profile luis preservation, migration requirements, and existing sync compatibility."
+    - artifact: ".github/modernize/private-profiles-meal-suggestions/.metadata/tasks.json"
+      used_for: "Task 002 requirements and dependency."
+    - artifact: ".github/modernize/rearchitecture/artifacts/001-private-profile-auth.md"
+      used_for: "Synthetic Auth identity mapping and shared Supabase session/client behavior."
+evidence_mapping:
+  002-profile-data-isolation:
+    - upstream: ".github/modernize/private-profiles-meal-suggestions/.metadata/tasks.json#002-profile-data-isolation.requirements"
+      output: "src/lib/profileData.ts; src/lib/offlineSync.ts; profile stores"
+      evidence: "All persistent app-state keys use the authenticated profile namespace; type-check and build pass."
+    - upstream: ".github/modernize/private-profiles-meal-suggestions/plan.md#Constraints and Context"
+      output: "supabase/migrations/add_profiles.sql"
+      evidence: "Migration creates profiles, maps legacy app_state rows to luis, and scopes authenticated sync/media policies; runtime application is pending."
+    - upstream: ".github/modernize/rearchitecture/artifacts/001-private-profile-auth.md#Summary"
+      output: "src/lib/auth.ts"
+      evidence: "Profile slug uses the existing synthetic email identity; task-001 UI and shared auth setup are preserved."
+traceability:
+  - requirement: "Scope application data by profile_slug, add add_profiles.sql, and preserve/migrate luis data and sync behavior."
+    plan_item: "Constraints and Context / task 002-profile-data-isolation"
+    task: "002-profile-data-isolation"
+    files:
+      - "src/lib/auth.ts"
+      - "src/lib/profileData.ts"
+      - "src/lib/offlineSync.ts"
+      - "src/modules/nutrition/stores/useNutritionStore.ts"
+      - "src/modules/progress/stores/useProgressStore.ts"
+      - "src/modules/settings/stores/useSettingsStore.ts"
+      - "src/modules/tasks/stores/useTasksStore.ts"
+      - "src/modules/workout/stores/useWorkoutStore.ts"
+      - "src/modules/dashboard/views/DashboardView.vue"
+      - "src/modules/settings/views/SettingsView.vue"
+      - "supabase/migrations/add_profiles.sql"
+    status: "in-progress"
+protocol_violation: false
+errors: []
+warnings:
+  - severity: HIGH
+    message: "Supabase RPC, RLS, and storage policies could not be exercised at runtime: no Supabase CLI, psql, local config, or configured URL/key is available. Keep task 002 in progress until verified in a safe Supabase test project."
+  - severity: INFO
+    message: "npm test is not defined; task 002 requests no new unit tests."
+test_results:
+  002-profile-data-isolation:
+    command: "npm run type-check; npm run build; git diff --check; PyYAML safe_load of batch report and checkpoint"
+    passed: 4
+    failed: 0
+    skipped: 2
+    failures: []

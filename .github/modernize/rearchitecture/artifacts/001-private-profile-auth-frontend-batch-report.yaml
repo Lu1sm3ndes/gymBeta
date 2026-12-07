@@ -1,0 +1,59 @@
+batch_id: "B01"
+completed_tasks:
+  - "001-private-profile-auth"
+blocked_tasks: []
+files_changed:
+  001-private-profile-auth:
+    - file: "src/lib/auth.ts"
+      change_type: "created"
+      description: "Adds profile-name-to-Supabase-email mapping, auth session initialization, password sign-in, and local sign-out."
+    - file: "src/modules/auth/views/LoginView.vue"
+      change_type: "created"
+      description: "Adds accessible Portuguese name/password login UI with configuration and authentication errors."
+    - file: "src/App.vue"
+      change_type: "modified"
+      description: "Restores the local Supabase session before rendering private routes and hides app navigation while signed out."
+    - file: "src/lib/supabase.ts"
+      change_type: "modified"
+      description: "Enables Supabase local session persistence and automatic token refresh."
+    - file: "src/modules/settings/views/SettingsView.vue"
+      change_type: "modified"
+      description: "Shows the current account label and provides local logout/account switching."
+upstream_artifacts_consumed:
+  001-private-profile-auth:
+    - artifact: ".github/modernize/private-profiles-meal-suggestions/plan.md"
+      used_for: "Stack, existing conventions, and scope constraints."
+    - artifact: ".github/modernize/private-profiles-meal-suggestions/.metadata/tasks.json"
+      used_for: "Task 001 requirements, acceptance criteria, and dependency status."
+evidence_mapping:
+  001-private-profile-auth:
+    - upstream: ".github/modernize/private-profiles-meal-suggestions/.metadata/tasks.json#001-private-profile-auth.requirements"
+      output: "src/lib/auth.ts; src/modules/auth/views/LoginView.vue; src/App.vue"
+      evidence: "npm run type-check and npm run build passed."
+    - upstream: ".github/modernize/private-profiles-meal-suggestions/plan.md#Constraints and Context"
+      output: "src/lib/supabase.ts; src/modules/settings/views/SettingsView.vue"
+      evidence: "Existing sync wrapper and data behavior were preserved; build passed."
+traceability:
+  - requirement: "Name + Password Supabase login, local session persistence, logout, and account switching."
+    plan_item: "Implementation plan Overview; tasks.json #001-private-profile-auth"
+    task: "001-private-profile-auth"
+    files:
+      - "src/lib/auth.ts"
+      - "src/modules/auth/views/LoginView.vue"
+      - "src/App.vue"
+      - "src/lib/supabase.ts"
+      - "src/modules/settings/views/SettingsView.vue"
+    status: "completed"
+protocol_violation: false
+errors: []
+warnings:
+  - "Live sign-in was not verifiable because VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are not configured in the workspace."
+  - "Interactive browser verification was unavailable because the local Chromium executable is missing."
+  - "Profile data isolation is a downstream task (002) and remains unchanged."
+test_results:
+  001-private-profile-auth:
+    command: "npm run type-check; npm run build; Invoke-WebRequest http://127.0.0.1:5173/"
+    passed: 3
+    failed: 0
+    skipped: 1
+    failures: []

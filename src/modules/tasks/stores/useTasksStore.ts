@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import type { Semester } from '../../settings/stores/useSettingsStore'
 import { createId } from '../../../utils/createId'
 import { createOfflineSync } from '../../../lib/offlineSync'
+import { getProfileStorageKey } from '../../../lib/profileData'
 
 export type TaskCategory = 'Uni' | 'Geral'
 
@@ -72,7 +73,9 @@ function loadTasks(): Task[] {
   if (typeof window === 'undefined') return []
 
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY)
+    const storageKey = getProfileStorageKey(STORAGE_KEY)
+    if (!storageKey) return []
+    const stored = window.localStorage.getItem(storageKey)
     if (!stored) return []
 
     const parsed: unknown = JSON.parse(stored)
@@ -98,6 +101,7 @@ export const useTasksStore = defineStore('tasks', () => {
   const sync = createOfflineSync<Task[]>({
     moduleKey: 'tasks',
     storageKey: STORAGE_KEY,
+    loadState: loadTasks,
     getState: () => tasks.value,
     applyCloudState(value) {
       if (!Array.isArray(value)) return false

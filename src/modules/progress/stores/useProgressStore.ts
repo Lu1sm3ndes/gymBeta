@@ -2,6 +2,7 @@ import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { createId } from '../../../utils/createId'
 import { createOfflineSync } from '../../../lib/offlineSync'
+import { getProfileStorageKey } from '../../../lib/profileData'
 
 export interface WeighIn {
   id: string
@@ -149,7 +150,9 @@ function loadProgress(): ProgressState {
   if (typeof window === 'undefined') return { weighIns: [], goals: [] }
 
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY)
+    const storageKey = getProfileStorageKey(STORAGE_KEY)
+    if (!storageKey) return { weighIns: [], goals: [] }
+    const stored = window.localStorage.getItem(storageKey)
     if (!stored) return { weighIns: [], goals: [] }
 
     const parsed: unknown = JSON.parse(stored)
@@ -220,6 +223,7 @@ export const useProgressStore = defineStore('progress', () => {
   const sync = createOfflineSync<ProgressState>({
     moduleKey: 'progress',
     storageKey: STORAGE_KEY,
+    loadState: loadProgress,
     getState: () => ({ weighIns: weighIns.value, goals: goals.value }),
     applyCloudState(value) {
       if (

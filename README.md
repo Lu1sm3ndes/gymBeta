@@ -35,18 +35,44 @@ Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in the parent `.env` file
 (`../.env` relative to this project). The application uses the public anon key
 only; never put a service-role key in the frontend.
 
-Enable anonymous sign-ins in Supabase Authentication, then run
+Run the migrations in order:
 [`supabase/migrations/20261207000000_secure_app_sync.sql`](./supabase/migrations/20261207000000_secure_app_sync.sql)
-against the project. The migration creates the `app_state` table, enables
-per-user row-level security, and creates the public `app-media` bucket with
-user-scoped upload policies. Anonymous sessions are isolated per browser
-installation. Public media URLs can be viewed by anyone who has the URL.
+followed by
+[`supabase/migrations/add_profiles.sql`](./supabase/migrations/add_profiles.sql).
+The profiles migration assigns existing app-state rows to `luis`, keeps the
+existing sync-key/module payload format, and scopes new state and media uploads
+to the authenticated profile. It also promotes `luis` to `admin`; the first
+successful profile login provisions or links the corresponding Supabase Auth
+user using the synthetic email `luis@profiles.gym-macro-tracker.invalid`.
+The `app-media` bucket remains public to preserve existing photo URLs; anyone
+who already has a media URL can still view that photo.
+
+### Private profiles and administration
+
+Configure these server-side environment variables in Vercel (never expose
+service credentials with a `VITE_` prefix):
+
+- `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for private profile operations.
+- `PROFILE_SESSION_SECRET` as a long, random signing key for short-lived API
+  session tokens.
+- `INITIAL_ADMIN_ACCESS_CODE` only if the `luis` profile does not already have
+  an access code. Sign in once using this value as the password, then remove the
+  variable from the deployment configuration.
+
+Passwords for profiles created in Settings are hashed in `profiles.access_code`
+and are also used to create their Supabase Auth credentials. The frontend stores
+the signed API session token, not the password. Admin access is checked against
+the profile's server-side `role`; an authenticated `user` cannot access
+`/api/admin-users`.
 
 ## AI Meal Estimation
 
 Set `GEMINI_API_KEY` as a server-side environment variable in the Vercel project
-settings to enable meal descriptions in the nutrition view. The key is used by
-`api/parse-meal.ts`; do not expose it through a `VITE_` variable.
+settings to enable meal descriptions, Coach IA, and meal suggestions. The key
+is used only by server-side API handlers; do not expose it through a `VITE_`
+variable. Daily limits are 8 `parse-meal` requests, 5 `coach` requests, and 7
+meal suggestions per profile (20 total AI requests at most); counters are stored
+in Supabase.
 
 ### Compile and Hot-Reload for Development
 

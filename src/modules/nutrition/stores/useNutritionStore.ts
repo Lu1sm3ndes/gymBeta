@@ -2,6 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { createId } from '../../../utils/createId'
 import { createOfflineSync } from '../../../lib/offlineSync'
+import { getProfileStorageKey } from '../../../lib/profileData'
 
 export type NutritionMacro = 'calories' | 'protein' | 'carbs' | 'fat'
 export type Meal = 'Pequeno-almoço' | 'Almoço' | 'Lanche' | 'Jantar' | 'Ceia'
@@ -165,7 +166,9 @@ function loadNutrition(): NutritionState {
   if (typeof window === 'undefined') return { foods: defaults, entries: [] }
 
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY)
+    const storageKey = getProfileStorageKey(STORAGE_KEY)
+    if (!storageKey) return { foods: defaults, entries: [] }
+    const stored = window.localStorage.getItem(storageKey)
     if (!stored) return { foods: defaults, entries: [] }
 
     const parsed: unknown = JSON.parse(stored)
@@ -204,6 +207,7 @@ export const useNutritionStore = defineStore('nutrition', () => {
   const sync = createOfflineSync<NutritionState>({
     moduleKey: 'nutrition',
     storageKey: STORAGE_KEY,
+    loadState: loadNutrition,
     getState: () => ({ foods: foods.value, entries: entries.value }),
     applyCloudState(value) {
       if (

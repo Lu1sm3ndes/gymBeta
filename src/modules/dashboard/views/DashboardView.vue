@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   ArrowUpRight,
   Check,
@@ -17,6 +17,8 @@ import { useProgressStore } from '../../progress/stores/useProgressStore'
 import { useSettingsStore } from '../../settings/stores/useSettingsStore'
 import { useTasksStore, type Task } from '../../tasks/stores/useTasksStore'
 import { useWorkoutStore } from '../../workout/stores/useWorkoutStore'
+import { currentProfileSlug, profileSession } from '../../../lib/auth'
+import { getProfileStorageKey } from '../../../lib/profileData'
 
 const router = useRouter()
 const settings = useSettingsStore()
@@ -62,7 +64,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function loadCoachAnalysis(): StoredCoachAnalysis | null {
   try {
-    const stored = window.localStorage.getItem(COACH_STORAGE_KEY)
+    const storageKey = getProfileStorageKey(COACH_STORAGE_KEY)
+    if (!storageKey) return null
+    const stored = window.localStorage.getItem(storageKey)
     if (!stored) return null
     const parsed: unknown = JSON.parse(stored)
     if (
@@ -91,6 +95,9 @@ function loadCoachAnalysis(): StoredCoachAnalysis | null {
 }
 
 const coachAnalysis = ref<StoredCoachAnalysis | null>(loadCoachAnalysis())
+watch(currentProfileSlug, () => {
+  coachAnalysis.value = loadCoachAnalysis()
+})
 const isAnalyzing = ref(false)
 const coachError = ref('')
 
@@ -245,6 +252,13 @@ function formatCoachDate(timestamp: string): string {
 }
 
 async function analyzeProgress(): Promise<void> {
+  const profileSlug = currentProfileSlug.value
+  const sessionProfile = profileSession.value
+  if (!profileSlug || !sessionProfile?.accessCode) {
+    coachError.value = 'Inicia sessão para gerar uma análise.'
+    return
+  }
+
   isAnalyzing.value = true
   coachError.value = ''
   try {
@@ -252,6 +266,8 @@ async function analyzeProgress(): Promise<void> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        profileSlug,
+        accessCode: sessionProfile.accessCode,
         profile: {
           currentWeight: currentWeight.value,
           targetWeight: settings.targetWeight,
@@ -296,6 +312,10 @@ async function analyzeProgress(): Promise<void> {
     if (!isCoachAnalysis(responseBody)) {
       throw new Error('O servidor devolveu uma análise incompleta.')
     }
+    if (currentProfileSlug.value !== profileSlug) return
+
+    const storageKey = getProfileStorageKey(COACH_STORAGE_KEY, profileSlug)
+    if (!storageKey) return
 
     const saved: StoredCoachAnalysis = {
       generatedAt: new Date().toISOString(),
@@ -306,7 +326,7 @@ async function analyzeProgress(): Promise<void> {
         priorityAction: responseBody.priorityAction,
       },
     }
-    window.localStorage.setItem(COACH_STORAGE_KEY, JSON.stringify(saved))
+    window.localStorage.setItem(storageKey, JSON.stringify(saved))
     coachAnalysis.value = saved
   } catch (error) {
     coachError.value =
