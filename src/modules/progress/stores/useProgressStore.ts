@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { createId } from '../../../utils/createId'
+import { createOfflineSync } from '../../../lib/offlineSync'
 
 export interface WeighIn {
   id: string
@@ -206,20 +207,38 @@ export const useProgressStore = defineStore('progress', () => {
   const initialState = loadProgress()
   const weighIns = ref<WeighIn[]>(initialState.weighIns)
   const goals = ref<ProgressGoal[]>(initialState.goals)
+  const sync = createOfflineSync<ProgressState>({
+    moduleKey: 'progress',
+    storageKey: STORAGE_KEY,
+    getState: () => ({ weighIns: weighIns.value, goals: goals.value }),
+    applyCloudState(value) {
+      if (
+        !isRecord(value) ||
+        !Array.isArray(value.weighIns) ||
+        !Array.isArray(value.goals)
+      ) {
+        return false
+      }
+      const remoteWeighIns = value.weighIns.map(normalizeWeighIn)
+      const remoteGoals = value.goals.map(normalizeGoal)
+      if (
+        remoteWeighIns.some((item) => item === null) ||
+        remoteGoals.some((item) => item === null)
+      ) {
+        return false
+      }
+      weighIns.value = remoteWeighIns.filter((item): item is WeighIn => item !== null)
+      goals.value = remoteGoals.filter((item): item is ProgressGoal => item !== null)
+      return true
+    },
+  })
 
   watch(
     [weighIns, goals],
-    () => {
-      if (typeof window === 'undefined') return
-      try {
-        const state: ProgressState = { weighIns: weighIns.value, goals: goals.value }
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-      } catch (error) {
-        console.error('Unable to save progress data to localStorage.', error)
-      }
-    },
-    { deep: true },
+    sync.saveLocalState,
+    { deep: true, flush: 'sync' },
   )
+  sync.start()
 
   function addWeighIn(input: WeighInInput): WeighIn {
     const weighIn: WeighIn = { id: createId(), ...validateWeighIn(input) }

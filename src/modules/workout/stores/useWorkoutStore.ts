@@ -1,6 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { createId } from '../../../utils/createId'
+import { createOfflineSync } from '../../../lib/offlineSync'
 
 export interface WorkoutExercise {
   id: string
@@ -253,26 +254,56 @@ export const useWorkoutStore = defineStore('workout', () => {
   const selectedRoutine = computed(
     () => routines.value.find((routine) => routine.id === selectedRoutineId.value) ?? null,
   )
+  const sync = createOfflineSync<WorkoutState>({
+    moduleKey: 'workout',
+    storageKey: STORAGE_KEY,
+    getState: () => ({
+      routines: routines.value,
+      selectedRoutineId: selectedRoutineId.value,
+      sessions: sessions.value,
+      activeSession: activeSession.value,
+    }),
+    applyCloudState(value) {
+      if (
+        !isRecord(value) ||
+        !Array.isArray(value.routines) ||
+        !Array.isArray(value.sessions) ||
+        (value.selectedRoutineId !== null && typeof value.selectedRoutineId !== 'string') ||
+        (value.activeSession !== null && normalizeSession(value.activeSession) === null)
+      ) {
+        return false
+      }
+      const remoteRoutines = value.routines.map(normalizeRoutine)
+      const remoteSessions = value.sessions.map(normalizeSession)
+      if (
+        remoteRoutines.some((routine) => routine === null) ||
+        remoteSessions.some((session) => session === null)
+      ) {
+        return false
+      }
+      const validRoutines = remoteRoutines.filter(
+        (routine): routine is WorkoutRoutine => routine !== null,
+      )
+      routines.value = validRoutines
+      selectedRoutineId.value = validRoutines.some(
+        (routine) => routine.id === value.selectedRoutineId,
+      )
+        ? value.selectedRoutineId
+        : (validRoutines[0]?.id ?? null)
+      sessions.value = remoteSessions.filter(
+        (session): session is WorkoutSession => session !== null,
+      )
+      activeSession.value = normalizeSession(value.activeSession)
+      return true
+    },
+  })
 
   watch(
     [routines, selectedRoutineId, sessions, activeSession],
-    () => {
-      if (typeof window === 'undefined') return
-
-      try {
-        const state: WorkoutState = {
-          routines: routines.value,
-          selectedRoutineId: selectedRoutineId.value,
-          sessions: sessions.value,
-          activeSession: activeSession.value,
-        }
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-      } catch (error) {
-        console.error('Unable to save workout data to localStorage.', error)
-      }
-    },
-    { deep: true },
+    sync.saveLocalState,
+    { deep: true, flush: 'sync' },
   )
+  sync.start()
 
   function addRoutine(name: string): WorkoutRoutine {
     const routineName = name.trim()

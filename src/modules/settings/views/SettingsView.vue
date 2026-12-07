@@ -1,10 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ChevronRight, Trash2, UserRound } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import { useSettingsStore, type DailyGoals, type Semester } from '../stores/useSettingsStore'
+import { cloudSyncStatus } from '../../../lib/offlineSync'
 
 const settings = useSettingsStore()
+const syncStatusLabel = computed(() => {
+  if (cloudSyncStatus.value === 'synced') return 'Sincronizado'
+  if (cloudSyncStatus.value === 'saving') return 'A guardar'
+  return 'Offline'
+})
+const syncStatusColor = computed(() => {
+  if (cloudSyncStatus.value === 'synced') return 'bg-lime-300'
+  if (cloudSyncStatus.value === 'saving') return 'bg-amber-300'
+  return 'bg-zinc-500'
+})
 const newCourseNames = ref<Record<Semester, string>>({
   '1.º Semestre': '',
   '2.º Semestre': '',
@@ -56,6 +67,14 @@ function removeCourse(id: string, name: string): void {
       <h1 class="mt-4 text-3xl font-semibold tracking-tight">Definições</h1>
       <p class="mt-2 text-sm text-zinc-500">
         As alterações são guardadas automaticamente neste dispositivo.
+      </p>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mt-3 inline-flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400"
+      >
+        <span class="h-1.5 w-1.5 rounded-full" :class="syncStatusColor" />
+        {{ syncStatusLabel }}
       </p>
     </header>
 

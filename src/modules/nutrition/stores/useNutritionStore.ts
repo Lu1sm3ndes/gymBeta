@@ -1,6 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { createId } from '../../../utils/createId'
+import { createOfflineSync } from '../../../lib/offlineSync'
 
 export type NutritionMacro = 'calories' | 'protein' | 'carbs' | 'fat'
 export type Meal = 'Pequeno-almoço' | 'Almoço' | 'Lanche' | 'Jantar' | 'Ceia'
@@ -186,6 +187,31 @@ export const useNutritionStore = defineStore('nutrition', () => {
   const foods = ref<Food[]>(initialState.foods)
   const entries = ref<FoodEntry[]>(initialState.entries)
   const favorites = computed(() => foods.value.filter((food) => food.favorite))
+  const sync = createOfflineSync<NutritionState>({
+    moduleKey: 'nutrition',
+    storageKey: STORAGE_KEY,
+    getState: () => ({ foods: foods.value, entries: entries.value }),
+    applyCloudState(value) {
+      if (
+        !isRecord(value) ||
+        !Array.isArray(value.foods) ||
+        !Array.isArray(value.entries)
+      ) {
+        return false
+      }
+      const remoteFoods = value.foods.map(normalizeFood)
+      const remoteEntries = value.entries.map(normalizeEntry)
+      if (
+        remoteFoods.some((food) => food === null) ||
+        remoteEntries.some((entry) => entry === null)
+      ) {
+        return false
+      }
+      foods.value = remoteFoods.filter((food): food is Food => food !== null)
+      entries.value = remoteEntries.filter((entry): entry is FoodEntry => entry !== null)
+      return true
+    },
+  })
   const recentFoods = computed(() => {
     const seen = new Set<string>()
     return [...entries.value]
@@ -201,18 +227,10 @@ export const useNutritionStore = defineStore('nutrition', () => {
 
   watch(
     [foods, entries],
-    () => {
-      if (typeof window === 'undefined') return
-
-      try {
-        const state: NutritionState = { foods: foods.value, entries: entries.value }
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-      } catch (error) {
-        console.error('Unable to save nutrition data to localStorage.', error)
-      }
-    },
-    { deep: true },
+    sync.saveLocalState,
+    { deep: true, flush: 'sync' },
   )
+  sync.start()
 
   function addFood(input: FoodInput): Food {
     const name = input.name.trim()

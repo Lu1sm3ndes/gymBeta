@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { createId } from '../../../utils/createId'
+import { createOfflineSync } from '../../../lib/offlineSync'
 
 export interface DailyGoals {
   calories: number
@@ -161,28 +162,50 @@ export const useSettingsStore = defineStore('settings', () => {
   const currentWeight = ref<number | null>(initialState.currentWeight)
   const targetWeight = ref<number | null>(initialState.targetWeight)
   const courses = ref<Course[]>(initialState.courses)
+  const sync = createOfflineSync<SettingsState>({
+    moduleKey: 'settings',
+    storageKey: STORAGE_KEY,
+    getState: () => ({
+      gymName: gymName.value,
+      equipmentBrand: equipmentBrand.value,
+      dailyGoals: dailyGoals.value,
+      currentWeight: currentWeight.value,
+      targetWeight: targetWeight.value,
+      courses: courses.value,
+    }),
+    applyCloudState(value) {
+      if (
+        !isRecord(value) ||
+        typeof value.gymName !== 'string' ||
+        typeof value.equipmentBrand !== 'string' ||
+        !isDailyGoals(value.dailyGoals) ||
+        !isWeight(value.currentWeight) ||
+        !isWeight(value.targetWeight) ||
+        !Array.isArray(value.courses)
+      ) {
+        return false
+      }
+      const remoteCourses = value.courses.map((course: unknown) =>
+        isCourse(course) ? course : null,
+      )
+      if (remoteCourses.some((course: Course | null) => course === null)) return false
+
+      gymName.value = value.gymName
+      equipmentBrand.value = value.equipmentBrand
+      dailyGoals.value = value.dailyGoals
+      currentWeight.value = value.currentWeight
+      targetWeight.value = value.targetWeight
+      courses.value = remoteCourses.filter((course: Course | null): course is Course => course !== null)
+      return true
+    },
+  })
 
   watch(
     [gymName, equipmentBrand, dailyGoals, currentWeight, targetWeight, courses],
-    () => {
-      if (typeof window === 'undefined') return
-
-      try {
-        const state: SettingsState = {
-          gymName: gymName.value,
-          equipmentBrand: equipmentBrand.value,
-          dailyGoals: dailyGoals.value,
-          currentWeight: currentWeight.value,
-          targetWeight: targetWeight.value,
-          courses: courses.value,
-        }
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-      } catch (error) {
-        console.error('Unable to save settings to localStorage.', error)
-      }
-    },
-    { deep: true },
+    sync.saveLocalState,
+    { deep: true, flush: 'sync' },
   )
+  sync.start()
 
   function addCourse(name: string, semester: Semester): boolean {
     const courseName = name.trim()

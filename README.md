@@ -29,6 +29,19 @@ See [Vite Configuration Reference](https://vite.dev/config/).
 npm install
 ```
 
+## Supabase Sync
+
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in the parent `.env` file
+(`../.env` relative to this project). The application uses the public anon key
+only; never put a service-role key in the frontend.
+
+Enable anonymous sign-ins in Supabase Authentication, then run
+[`supabase/migrations/20261207000000_secure_app_sync.sql`](./supabase/migrations/20261207000000_secure_app_sync.sql)
+against the project. The migration creates the `app_state` table, enables
+per-user row-level security, and creates the public `app-media` bucket with
+user-scoped upload policies. Anonymous sessions are isolated per browser
+installation. Public media URLs can be viewed by anyone who has the URL.
+
 ### Compile and Hot-Reload for Development
 
 ```sh

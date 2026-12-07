@@ -2,6 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { Semester } from '../../settings/stores/useSettingsStore'
 import { createId } from '../../../utils/createId'
+import { createOfflineSync } from '../../../lib/offlineSync'
 
 export type TaskCategory = 'Uni' | 'Geral'
 
@@ -90,20 +91,25 @@ export const useTasksStore = defineStore('tasks', () => {
   const tasks = ref<Task[]>(loadTasks())
   const universityTasks = computed(() => tasks.value.filter((task) => task.category === 'Uni'))
   const generalTasks = computed(() => tasks.value.filter((task) => task.category === 'Geral'))
+  const sync = createOfflineSync<Task[]>({
+    moduleKey: 'tasks',
+    storageKey: STORAGE_KEY,
+    getState: () => tasks.value,
+    applyCloudState(value) {
+      if (!Array.isArray(value)) return false
+      const remoteTasks = value.map(normalizeTask)
+      if (remoteTasks.some((task) => task === null)) return false
+      tasks.value = remoteTasks.filter((task): task is Task => task !== null)
+      return true
+    },
+  })
 
   watch(
     tasks,
-    () => {
-      if (typeof window === 'undefined') return
-
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks.value))
-      } catch (error) {
-        console.error('Unable to save tasks to localStorage.', error)
-      }
-    },
-    { deep: true },
+    sync.saveLocalState,
+    { deep: true, flush: 'sync' },
   )
+  sync.start()
 
   function addTask(input: NewTask): void {
     const title = input.title.trim()
