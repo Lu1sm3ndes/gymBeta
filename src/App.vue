@@ -1,11 +1,13 @@
-<script setup lang="ts"></script>
-
 <template>
-  <h1>You did it!</h1>
-  <p>
-    Visit <a href="https://vuejs.org/" target="_blank" rel="noopener">vuejs.org</a> to read the
-    documentation
-  </p>
+  <div class="min-h-dvh bg-zinc-950 text-zinc-100">
+    <main class="mx-auto min-h-dvh max-w-xl px-5 pt-[calc(1.5rem+env(safe-area-inset-top))] pb-32">
+      <RouterView />
+    </main>
+    <BottomNav />
+  </div>
 </template>
 
-<style scoped></style>
+<script setup lang="ts">
+import { RouterView } from 'vue-router'
+import BottomNav from './components/BottomNav.vue'
+</script>
