@@ -33,6 +33,7 @@ interface SettingsState {
   dailyGoals: DailyGoals
   currentWeight: number | null
   targetWeight: number | null
+  coachNotes: string
   courses: Course[]
 }
 
@@ -76,6 +77,7 @@ function createDefaultState(): SettingsState {
     },
     currentWeight: null,
     targetWeight: null,
+    coachNotes: '',
     courses: createDefaultCourses(),
   }
 }
@@ -183,6 +185,8 @@ export function isValidSettingsState(value: unknown): boolean {
     isDailyGoals(value.dailyGoals) &&
     isWeight(value.currentWeight) &&
     isWeight(value.targetWeight) &&
+    (value.coachNotes === undefined ||
+      (typeof value.coachNotes === 'string' && value.coachNotes.length <= 1000)) &&
     Array.isArray(value.courses) &&
     value.courses.every((course) => normalizeCourse(course) !== null)
   )
@@ -237,6 +241,10 @@ function loadSettings(): SettingsState {
       dailyGoals: isDailyGoals(parsed.dailyGoals) ? parsed.dailyGoals : defaults.dailyGoals,
       currentWeight: isWeight(parsed.currentWeight) ? parsed.currentWeight : defaults.currentWeight,
       targetWeight: isWeight(parsed.targetWeight) ? parsed.targetWeight : defaults.targetWeight,
+      coachNotes:
+        typeof parsed.coachNotes === 'string' && parsed.coachNotes.length <= 1000
+          ? parsed.coachNotes
+          : defaults.coachNotes,
       courses,
     }
   } catch (error) {
@@ -253,6 +261,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const dailyGoals = ref<DailyGoals>(initialState.dailyGoals)
   const currentWeight = ref<number | null>(initialState.currentWeight)
   const targetWeight = ref<number | null>(initialState.targetWeight)
+  const coachNotes = ref(initialState.coachNotes)
   const courses = ref<Course[]>(initialState.courses)
   const sync = createOfflineSync<SettingsState>({
     moduleKey: 'settings',
@@ -263,6 +272,7 @@ export const useSettingsStore = defineStore('settings', () => {
       dailyGoals: dailyGoals.value,
       currentWeight: currentWeight.value,
       targetWeight: targetWeight.value,
+      coachNotes: coachNotes.value,
       courses: courses.value,
     }),
     applyCloudState(value) {
@@ -273,6 +283,8 @@ export const useSettingsStore = defineStore('settings', () => {
         !isDailyGoals(value.dailyGoals) ||
         !isWeight(value.currentWeight) ||
         !isWeight(value.targetWeight) ||
+        (value.coachNotes !== undefined &&
+          (typeof value.coachNotes !== 'string' || value.coachNotes.length > 1000)) ||
         !Array.isArray(value.courses)
       ) {
         return false
@@ -285,13 +297,14 @@ export const useSettingsStore = defineStore('settings', () => {
       dailyGoals.value = value.dailyGoals
       currentWeight.value = value.currentWeight
       targetWeight.value = value.targetWeight
+      coachNotes.value = typeof value.coachNotes === 'string' ? value.coachNotes : ''
       courses.value = remoteCourses.filter((course: Course | null): course is Course => course !== null)
       return true
     },
   })
 
   watch(
-    [gymName, equipmentBrand, dailyGoals, currentWeight, targetWeight, courses],
+    [gymName, equipmentBrand, dailyGoals, currentWeight, targetWeight, coachNotes, courses],
     sync.saveLocalState,
     { deep: true, flush: 'sync' },
   )
@@ -382,6 +395,7 @@ export const useSettingsStore = defineStore('settings', () => {
     dailyGoals,
     currentWeight,
     targetWeight,
+    coachNotes,
     courses,
     addCourse,
     updateCourse,

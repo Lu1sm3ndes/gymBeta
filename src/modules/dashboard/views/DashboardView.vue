@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import {
   ArrowUpRight,
   Check,
   Dumbbell,
   ListTodo,
+  RefreshCw,
   Settings,
+  Sparkles,
   Target,
   Utensils,
 } from 'lucide-vue-next'
@@ -23,6 +25,75 @@ const workout = useWorkoutStore()
 const taskStore = useTasksStore()
 const progress = useProgressStore()
 
+interface MacroTotals {
+  calories: number
+  protein: number
+  carbs: number
+  fat: number
+}
+
+interface CoachAnalysis {
+  weeklySummary: string
+  nutritionAdvice: string
+  workoutAdvice: string
+  priorityAction: string
+}
+
+function isCoachAnalysis(value: unknown): value is CoachAnalysis {
+  return (
+    isRecord(value) &&
+    typeof value.weeklySummary === 'string' &&
+    typeof value.nutritionAdvice === 'string' &&
+    typeof value.workoutAdvice === 'string' &&
+    typeof value.priorityAction === 'string'
+  )
+}
+
+interface StoredCoachAnalysis {
+  generatedAt: string
+  analysis: CoachAnalysis
+}
+
+const COACH_STORAGE_KEY = 'gym-macro-tracker:coach-analysis'
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function loadCoachAnalysis(): StoredCoachAnalysis | null {
+  try {
+    const stored = window.localStorage.getItem(COACH_STORAGE_KEY)
+    if (!stored) return null
+    const parsed: unknown = JSON.parse(stored)
+    if (
+      !isRecord(parsed) ||
+      typeof parsed.generatedAt !== 'string' ||
+      Number.isNaN(Date.parse(parsed.generatedAt)) ||
+      !isCoachAnalysis(parsed.analysis)
+    ) {
+      console.error('Stored Coach IA analysis is invalid and will not be displayed.')
+      return null
+    }
+
+    return {
+      generatedAt: parsed.generatedAt,
+      analysis: {
+        weeklySummary: parsed.analysis.weeklySummary,
+        nutritionAdvice: parsed.analysis.nutritionAdvice,
+        workoutAdvice: parsed.analysis.workoutAdvice,
+        priorityAction: parsed.analysis.priorityAction,
+      },
+    }
+  } catch (error) {
+    console.error('Unable to load Coach IA analysis from localStorage.', error)
+    return null
+  }
+}
+
+const coachAnalysis = ref<StoredCoachAnalysis | null>(loadCoachAnalysis())
+const isAnalyzing = ref(false)
+const coachError = ref('')
+
 function toLocalDateString(date: Date = new Date()): string {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -33,11 +104,49 @@ function toLocalDateString(date: Date = new Date()): string {
 const todayEntries = computed(() =>
   nutrition.entries.filter((entry) => entry.date === toLocalDateString()),
 )
+function sumMacros(entries: typeof nutrition.entries): MacroTotals {
+  return entries.reduce(
+    (totals, entry) => ({
+      calories: totals.calories + entry.calories,
+      protein: totals.protein + entry.protein,
+      carbs: totals.carbs + entry.carbs,
+      fat: totals.fat + entry.fat,
+    }),
+    { calories: 0, protein: 0, carbs: 0, fat: 0 },
+  )
+}
+
+const todayTotals = computed(() => sumMacros(todayEntries.value))
+const weeklyAverages = computed(() => {
+  const totals = Array.from({ length: 7 }, () => ({
+    calories: 0,
+    protein: 0,
+    carbs: 0,
+    fat: 0,
+  }))
+  let trackedDays = 0
+  for (let daysAgo = 0; daysAgo < 7; daysAgo += 1) {
+    const date = new Date()
+    date.setDate(date.getDate() - daysAgo)
+    const dayEntries = nutrition.entries.filter((entry) => entry.date === toLocalDateString(date))
+    if (dayEntries.length > 0) trackedDays += 1
+    const dayTotals = sumMacros(dayEntries)
+    totals[daysAgo] = dayTotals
+  }
+
+  return {
+    calories: totals.reduce((sum, day) => sum + day.calories, 0) / 7,
+    protein: totals.reduce((sum, day) => sum + day.protein, 0) / 7,
+    carbs: totals.reduce((sum, day) => sum + day.carbs, 0) / 7,
+    fat: totals.reduce((sum, day) => sum + day.fat, 0) / 7,
+    trackedDays,
+  }
+})
 const caloriesToday = computed(() =>
-  todayEntries.value.reduce((total, entry) => total + entry.calories, 0),
+  todayTotals.value.calories,
 )
 const proteinToday = computed(() =>
-  todayEntries.value.reduce((total, entry) => total + entry.protein, 0),
+  todayTotals.value.protein,
 )
 const calorieProgress = computed(() =>
   settings.dailyGoals.calories > 0
@@ -85,6 +194,32 @@ const latestWeighIn = computed(() =>
   [...progress.weighIns].sort((a, b) => b.date.localeCompare(a.date))[0] ?? null,
 )
 const currentWeight = computed(() => latestWeighIn.value?.weight ?? settings.currentWeight)
+const recentWeightHistory = computed(() =>
+  [...progress.weighIns]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 10)
+    .reverse()
+    .map(({ date, weight }) => ({ date, weight })),
+)
+const recentWorkouts = computed(() =>
+  [...workout.sessions]
+    .filter((session) => session.completedAt !== null)
+    .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
+    .slice(0, 5)
+    .map((session) => ({
+      routineName: session.routineName,
+      completedAt: session.completedAt ?? 0,
+      exercises: session.exercises.slice(0, 20).map((exercise) => ({
+        name: exercise.name,
+        equipment: exercise.equipment,
+        technicalNote: exercise.technicalNote,
+        sets: exercise.sets
+          .filter((set) => set.completed)
+          .slice(0, 20)
+          .map(({ weight, reps }) => ({ weight, reps })),
+      })),
+    })),
+)
 const activeGoals = computed(() => progress.goals.filter((goal) => !goal.completed))
 const weightRemaining = computed(() => {
   if (currentWeight.value === null || settings.targetWeight === null) return null
@@ -100,6 +235,85 @@ function formatSessionDate(timestamp: number): string {
     day: 'numeric',
     month: 'short',
   })
+}
+
+function formatCoachDate(timestamp: string): string {
+  return new Date(timestamp).toLocaleString('pt-PT', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+}
+
+async function analyzeProgress(): Promise<void> {
+  isAnalyzing.value = true
+  coachError.value = ''
+  try {
+    const response = await fetch('/api/coach', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profile: {
+          currentWeight: currentWeight.value,
+          targetWeight: settings.targetWeight,
+          dailyGoals: settings.dailyGoals,
+          notes: settings.coachNotes,
+        },
+        today: {
+          entries: todayEntries.value.map(
+            ({ foodName, meal, grams, calories, protein, carbs, fat }) => ({
+              foodName,
+              meal,
+              grams,
+              calories,
+              protein,
+              carbs,
+              fat,
+            }),
+          ),
+          totals: todayTotals.value,
+        },
+        weeklyAverages: weeklyAverages.value,
+        weightHistory: recentWeightHistory.value,
+        recentWorkouts: recentWorkouts.value,
+      }),
+    })
+
+    let responseBody: unknown
+    try {
+      responseBody = await response.json()
+    } catch (error) {
+      throw new Error('O servidor devolveu uma resposta inválida.', { cause: error })
+    }
+
+    if (!response.ok) {
+      const message =
+        isRecord(responseBody) && typeof responseBody.error === 'string'
+          ? responseBody.error
+          : 'Não foi possível gerar a análise do Coach IA.'
+      throw new Error(message)
+    }
+
+    if (!isCoachAnalysis(responseBody)) {
+      throw new Error('O servidor devolveu uma análise incompleta.')
+    }
+
+    const saved: StoredCoachAnalysis = {
+      generatedAt: new Date().toISOString(),
+      analysis: {
+        weeklySummary: responseBody.weeklySummary,
+        nutritionAdvice: responseBody.nutritionAdvice,
+        workoutAdvice: responseBody.workoutAdvice,
+        priorityAction: responseBody.priorityAction,
+      },
+    }
+    window.localStorage.setItem(COACH_STORAGE_KEY, JSON.stringify(saved))
+    coachAnalysis.value = saved
+  } catch (error) {
+    coachError.value =
+      error instanceof Error ? error.message : 'Não foi possível gerar a análise do Coach IA.'
+  } finally {
+    isAnalyzing.value = false
+  }
 }
 
 function startSuggestedWorkout(): void {
@@ -202,6 +416,68 @@ function completeTask(id: string, event: Event): void {
         >
           Registar comida
         </RouterLink>
+      </div>
+    </article>
+
+    <article class="rounded-2xl border border-violet-300/20 bg-zinc-900 p-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-300/10 text-violet-300">
+            <Sparkles :size="18" />
+          </span>
+          <div>
+            <h2 class="text-sm font-semibold">Coach IA</h2>
+            <p class="text-xs text-zinc-500">Orientação baseada nos teus registos</p>
+          </div>
+        </div>
+        <button
+          v-if="coachAnalysis"
+          type="button"
+          :disabled="isAnalyzing"
+          class="flex shrink-0 items-center gap-2 rounded-xl border border-zinc-700 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-violet-300/50 hover:text-violet-200 disabled:cursor-wait disabled:opacity-50"
+          @click="analyzeProgress"
+        >
+          <RefreshCw :size="14" :class="{ 'animate-spin': isAnalyzing }" />
+          Atualizar
+        </button>
+      </div>
+
+      <button
+        v-if="!coachAnalysis"
+        type="button"
+        :disabled="isAnalyzing"
+        class="mt-4 w-full rounded-xl bg-violet-300 px-3 py-2.5 text-sm font-bold text-zinc-950 transition hover:bg-violet-200 disabled:cursor-wait disabled:opacity-60"
+        @click="analyzeProgress"
+      >
+        {{ isAnalyzing ? 'A analisar…' : 'Analisar o meu progresso' }}
+      </button>
+
+      <p v-if="coachError" role="alert" class="mt-3 text-sm text-rose-300">
+        {{ coachError }}
+      </p>
+
+      <div v-if="coachAnalysis" class="mt-4 space-y-3">
+        <section class="rounded-xl border border-lime-300/20 bg-lime-300/5 p-3">
+          <h3 class="text-xs font-semibold uppercase tracking-wide text-lime-300">Ação prioritária de hoje</h3>
+          <p class="mt-1.5 text-sm font-medium leading-5 text-zinc-100">
+            {{ coachAnalysis.analysis.priorityAction }}
+          </p>
+        </section>
+        <section>
+          <h3 class="text-xs font-semibold text-zinc-400">Balanço da semana</h3>
+          <p class="mt-1 text-sm leading-5 text-zinc-300">{{ coachAnalysis.analysis.weeklySummary }}</p>
+        </section>
+        <section>
+          <h3 class="text-xs font-semibold text-zinc-400">Plano para fechar a comida hoje</h3>
+          <p class="mt-1 text-sm leading-5 text-zinc-300">{{ coachAnalysis.analysis.nutritionAdvice }}</p>
+        </section>
+        <section>
+          <h3 class="text-xs font-semibold text-zinc-400">Foco do treino</h3>
+          <p class="mt-1 text-sm leading-5 text-zinc-300">{{ coachAnalysis.analysis.workoutAdvice }}</p>
+        </section>
+        <p class="border-t border-zinc-800 pt-2 text-xs text-zinc-500">
+          Análise de {{ formatCoachDate(coachAnalysis.generatedAt) }}
+        </p>
       </div>
     </article>
 

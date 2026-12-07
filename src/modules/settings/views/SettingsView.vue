@@ -186,6 +186,7 @@ function exportBackup(): void {
           dailyGoals: settings.dailyGoals,
           currentWeight: settings.currentWeight,
           targetWeight: settings.targetWeight,
+          coachNotes: settings.coachNotes,
           courses: settings.courses,
         },
         nutrition: { foods: nutrition.foods, entries: nutrition.entries },
@@ -493,6 +494,25 @@ async function importBackup(event: Event): Promise<void> {
           />
         </label>
       </div>
+    </section>
+
+    <section aria-labelledby="coach-notes-title" class="space-y-4">
+      <div>
+        <h2 id="coach-notes-title" class="text-lg font-semibold">Notas e restrições para o Coach IA</h2>
+        <p class="mt-1 text-sm text-zinc-500">
+          Objetivo, preferências e limitações físicas a respeitar nas recomendações.
+        </p>
+      </div>
+      <label class="block space-y-2 rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+        <span class="sr-only">Notas e restrições para o Coach IA</span>
+        <textarea
+          v-model="settings.coachNotes"
+          rows="4"
+          maxlength="1000"
+          placeholder="Ex.: objetivo de peso, mobilidade limitada do tornozelo, evitar agachamentos abaixo da paralela..."
+          class="w-full resize-y bg-transparent text-sm leading-6 outline-none placeholder:text-zinc-600"
+        />
+      </label>
     </section>
 
     <section aria-labelledby="gym-profile-title" class="space-y-4">
