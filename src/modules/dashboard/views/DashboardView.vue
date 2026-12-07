@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ArrowUpRight, Flame, Settings } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
+import { useSettingsStore } from '../../settings/stores/useSettingsStore'
+
+const settings = useSettingsStore()
 </script>
 
 <template>
@@ -35,6 +38,11 @@ import { RouterLink } from 'vue-router'
       >
         <p class="text-sm text-zinc-400">Treino</p>
         <p class="mt-3 text-lg font-semibold">Pronto para começar?</p>
+        <span
+          class="mt-3 inline-flex max-w-full rounded-full bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-400"
+        >
+          {{ settings.gymName }} ({{ settings.equipmentBrand }})
+        </span>
         <ArrowUpRight class="mt-3 text-lime-300" :size="18" />
       </RouterLink>
       <RouterLink

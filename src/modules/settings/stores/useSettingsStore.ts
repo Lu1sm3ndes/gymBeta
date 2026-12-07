@@ -8,16 +8,53 @@ export interface DailyGoals {
   fat: number
 }
 
+export type Semester = '1.º Semestre' | '2.º Semestre'
+
+export interface Course {
+  id: string
+  name: string
+  semester: Semester
+  evaluationMethod: string
+}
+
 interface SettingsState {
+  gymName: string
+  equipmentBrand: string
   dailyGoals: DailyGoals
   currentWeight: number | null
   targetWeight: number | null
-  courses: string[]
+  courses: Course[]
 }
 
 const STORAGE_KEY = 'gym-macro-tracker:settings'
+
+function createDefaultCourses(): Course[] {
+  return [
+    {
+      id: 'course-first-semester',
+      name: 'Cadeira do 1.º Semestre',
+      semester: '1.º Semestre',
+      evaluationMethod: 'Exame Final',
+    },
+    {
+      id: 'course-second-semester-1',
+      name: 'Cadeira 1 do 2.º Semestre',
+      semester: '2.º Semestre',
+      evaluationMethod: 'Exame Final',
+    },
+    {
+      id: 'course-second-semester-2',
+      name: 'Cadeira 2 do 2.º Semestre',
+      semester: '2.º Semestre',
+      evaluationMethod: 'Exame Final',
+    },
+  ]
+}
+
 function createDefaultState(): SettingsState {
   return {
+    gymName: 'Sports Place · Braga',
+    equipmentBrand: 'Precor',
     dailyGoals: {
       calories: 2000,
       protein: 150,
@@ -26,7 +63,7 @@ function createDefaultState(): SettingsState {
     },
     currentWeight: null,
     targetWeight: null,
-    courses: [],
+    courses: createDefaultCourses(),
   }
 }
 
@@ -34,31 +71,30 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+function isSemester(value: unknown): value is Semester {
+  return value === '1.º Semestre' || value === '2.º Semestre'
+}
+
+function isCourse(value: unknown): value is Course {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    isSemester(value.semester) &&
+    typeof value.evaluationMethod === 'string'
+  )
+}
+
 function isWeight(value: unknown): value is number | null {
   return value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0)
 }
 
-function isSettingsState(value: unknown): value is SettingsState {
-  if (!isRecord(value) || !isRecord(value.dailyGoals)) return false
+function isDailyGoals(value: unknown): value is DailyGoals {
+  if (!isRecord(value)) return false
 
-  const goals = value.dailyGoals
-  return (
-    typeof goals.calories === 'number' &&
-    Number.isFinite(goals.calories) &&
-    goals.calories >= 0 &&
-    typeof goals.protein === 'number' &&
-    Number.isFinite(goals.protein) &&
-    goals.protein >= 0 &&
-    typeof goals.carbs === 'number' &&
-    Number.isFinite(goals.carbs) &&
-    goals.carbs >= 0 &&
-    typeof goals.fat === 'number' &&
-    Number.isFinite(goals.fat) &&
-    goals.fat >= 0 &&
-    isWeight(value.currentWeight) &&
-    isWeight(value.targetWeight) &&
-    Array.isArray(value.courses) &&
-    value.courses.every((course: unknown) => typeof course === 'string')
+  return ['calories', 'protein', 'carbs', 'fat'].every(
+    (key) =>
+      typeof value[key] === 'number' && Number.isFinite(value[key]) && (value[key] as number) >= 0,
   )
 }
 
@@ -70,9 +106,45 @@ function loadSettings(): SettingsState {
     if (!stored) return createDefaultState()
 
     const parsed: unknown = JSON.parse(stored)
-    if (isSettingsState(parsed)) return parsed
+    if (!isRecord(parsed)) {
+      console.error('Stored settings are invalid. Default settings will be used.')
+      return createDefaultState()
+    }
 
-    console.error('Stored settings are invalid. Default settings will be used.')
+    const defaults = createDefaultState()
+    const storedCourses = Array.isArray(parsed.courses) ? parsed.courses : null
+    const hasCurrentCourseSchema =
+      typeof parsed.gymName === 'string' &&
+      typeof parsed.equipmentBrand === 'string' &&
+      storedCourses !== null &&
+      storedCourses.every((course: unknown) => isCourse(course))
+
+    let courses = defaults.courses
+    if (hasCurrentCourseSchema) {
+      courses = storedCourses
+    } else if (storedCourses?.length) {
+      courses = storedCourses.flatMap((course: unknown, index: number) => {
+        if (typeof course !== 'string' || !course.trim()) return []
+        return [
+          {
+            id: `legacy-course-${index + 1}`,
+            name: course.trim(),
+            semester: index === 0 ? '1.º Semestre' : '2.º Semestre',
+            evaluationMethod: 'Exame Final',
+          },
+        ]
+      })
+    }
+
+    return {
+      gymName: typeof parsed.gymName === 'string' ? parsed.gymName : defaults.gymName,
+      equipmentBrand:
+        typeof parsed.equipmentBrand === 'string' ? parsed.equipmentBrand : defaults.equipmentBrand,
+      dailyGoals: isDailyGoals(parsed.dailyGoals) ? parsed.dailyGoals : defaults.dailyGoals,
+      currentWeight: isWeight(parsed.currentWeight) ? parsed.currentWeight : defaults.currentWeight,
+      targetWeight: isWeight(parsed.targetWeight) ? parsed.targetWeight : defaults.targetWeight,
+      courses,
+    }
   } catch (error) {
     console.error('Unable to load settings from localStorage.', error)
   }
@@ -82,18 +154,22 @@ function loadSettings(): SettingsState {
 
 export const useSettingsStore = defineStore('settings', () => {
   const initialState = loadSettings()
+  const gymName = ref(initialState.gymName)
+  const equipmentBrand = ref(initialState.equipmentBrand)
   const dailyGoals = ref<DailyGoals>(initialState.dailyGoals)
   const currentWeight = ref<number | null>(initialState.currentWeight)
   const targetWeight = ref<number | null>(initialState.targetWeight)
-  const courses = ref<string[]>(initialState.courses)
+  const courses = ref<Course[]>(initialState.courses)
 
   watch(
-    [dailyGoals, currentWeight, targetWeight, courses],
+    [gymName, equipmentBrand, dailyGoals, currentWeight, targetWeight, courses],
     () => {
       if (typeof window === 'undefined') return
 
       try {
         const state: SettingsState = {
+          gymName: gymName.value,
+          equipmentBrand: equipmentBrand.value,
           dailyGoals: dailyGoals.value,
           currentWeight: currentWeight.value,
           targetWeight: targetWeight.value,
@@ -107,22 +183,43 @@ export const useSettingsStore = defineStore('settings', () => {
     { deep: true },
   )
 
-  function addCourse(name: string): boolean {
-    const course = name.trim()
-    if (
-      !course ||
-      courses.value.some((existing) => existing.toLocaleLowerCase() === course.toLocaleLowerCase())
-    ) {
-      return false
-    }
+  function addCourse(name: string, semester: Semester): boolean {
+    const courseName = name.trim()
+    if (!courseName) return false
 
-    courses.value.push(course)
+    courses.value.push({
+      id: crypto.randomUUID(),
+      name: courseName,
+      semester,
+      evaluationMethod: 'Exame Final',
+    })
     return true
   }
 
-  function removeCourse(name: string): void {
-    courses.value = courses.value.filter((course) => course !== name)
+  function updateCourse(
+    id: string,
+    updates: Partial<Pick<Course, 'name' | 'evaluationMethod'>>,
+  ): void {
+    const course = courses.value.find((item) => item.id === id)
+    if (!course) return
+
+    if (updates.name !== undefined) course.name = updates.name
+    if (updates.evaluationMethod !== undefined) course.evaluationMethod = updates.evaluationMethod
   }
 
-  return { dailyGoals, currentWeight, targetWeight, courses, addCourse, removeCourse }
+  function removeCourse(id: string): void {
+    courses.value = courses.value.filter((course) => course.id !== id)
+  }
+
+  return {
+    gymName,
+    equipmentBrand,
+    dailyGoals,
+    currentWeight,
+    targetWeight,
+    courses,
+    addCourse,
+    updateCourse,
+    removeCourse,
+  }
 })

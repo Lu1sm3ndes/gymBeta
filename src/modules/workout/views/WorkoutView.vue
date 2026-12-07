@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { ArrowRight, Dumbbell, Plus } from 'lucide-vue-next'
+import { useSettingsStore } from '../../settings/stores/useSettingsStore'
+
+const settings = useSettingsStore()
 </script>
 
 <template>
@@ -7,6 +10,11 @@ import { ArrowRight, Dumbbell, Plus } from 'lucide-vue-next'
     <header>
       <p class="text-sm font-medium text-zinc-500">Movimento e consistência</p>
       <h1 class="mt-1 text-3xl font-semibold tracking-tight">Treino</h1>
+      <span
+        class="mt-3 inline-flex rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400"
+      >
+        {{ settings.gymName }} ({{ settings.equipmentBrand }})
+      </span>
     </header>
 
     <button

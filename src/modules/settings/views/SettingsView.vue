@@ -2,10 +2,14 @@
 import { ref } from 'vue'
 import { ChevronRight, Trash2, UserRound } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
-import { useSettingsStore, type DailyGoals } from '../stores/useSettingsStore'
+import { useSettingsStore, type DailyGoals, type Semester } from '../stores/useSettingsStore'
 
 const settings = useSettingsStore()
-const newCourse = ref('')
+const newCourseNames = ref<Record<Semester, string>>({
+  '1.º Semestre': '',
+  '2.º Semestre': '',
+})
+const semesters: Semester[] = ['1.º Semestre', '2.º Semestre']
 const courseMessage = ref('')
 
 function updateGoal(key: keyof DailyGoals, event: Event): void {
@@ -24,18 +28,18 @@ function updateWeight(key: 'currentWeight' | 'targetWeight', event: Event): void
   if (value === null || (Number.isFinite(value) && value >= 0)) settings[key] = value
 }
 
-function addCourse(): void {
-  if (!settings.addCourse(newCourse.value)) {
-    courseMessage.value = 'Indica uma cadeira nova; as cadeiras não podem repetir-se.'
+function addCourse(semester: Semester): void {
+  if (!settings.addCourse(newCourseNames.value[semester], semester)) {
+    courseMessage.value = 'Indica o nome da cadeira.'
     return
   }
 
-  newCourse.value = ''
-  courseMessage.value = 'Cadeira adicionada.'
+  newCourseNames.value[semester] = ''
+  courseMessage.value = `Cadeira adicionada ao ${semester.toLocaleLowerCase()}.`
 }
 
-function removeCourse(name: string): void {
-  settings.removeCourse(name)
+function removeCourse(id: string, name: string): void {
+  settings.removeCourse(id)
   courseMessage.value = `${name} removida.`
 }
 </script>
@@ -153,59 +157,113 @@ function removeCourse(name: string): void {
       </div>
     </section>
 
+    <section aria-labelledby="gym-profile-title" class="space-y-4">
+      <div>
+        <h2 id="gym-profile-title" class="text-lg font-semibold">Perfil do ginásio</h2>
+        <p class="mt-1 text-sm text-zinc-500">Este contexto aparece junto ao teu treino.</p>
+      </div>
+      <label class="block space-y-2 rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+        <span class="block text-sm text-zinc-400">Ginásio</span>
+        <input
+          v-model="settings.gymName"
+          type="text"
+          maxlength="80"
+          class="w-full bg-transparent text-base font-medium outline-none"
+        />
+      </label>
+      <label class="block space-y-2 rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+        <span class="block text-sm text-zinc-400">Marca do equipamento</span>
+        <input
+          v-model="settings.equipmentBrand"
+          type="text"
+          maxlength="60"
+          class="w-full bg-transparent text-base font-medium outline-none"
+        />
+        <span class="block text-xs text-zinc-500">
+          A maioria das máquinas do ginásio são Precor.
+        </span>
+      </label>
+    </section>
+
     <section aria-labelledby="courses-title" class="space-y-4">
       <div>
         <h2 id="courses-title" class="text-lg font-semibold">Cadeiras</h2>
         <p class="mt-1 text-sm text-zinc-500">
-          Organiza as cadeiras e associa-as a tarefas da universidade.
+          Organizadas por semestre. Altera os nomes e os métodos de avaliação quando quiseres.
         </p>
       </div>
-      <form class="flex gap-2" @submit.prevent="addCourse">
-        <input
-          v-model="newCourse"
-          type="text"
-          maxlength="60"
-          placeholder="Nome da cadeira"
-          aria-label="Nome da cadeira"
-          class="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-sm outline-none transition placeholder:text-zinc-600 focus:border-lime-300"
-        />
-        <button
-          type="submit"
-          class="rounded-xl bg-lime-300 px-4 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-lime-200"
-        >
-          Adicionar
-        </button>
-      </form>
       <p v-if="courseMessage" aria-live="polite" class="text-sm text-zinc-400">
         {{ courseMessage }}
       </p>
-      <ul
-        v-if="settings.courses.length"
-        class="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900"
+      <section
+        v-for="semester in semesters"
+        :key="semester"
+        :aria-label="semester"
+        class="space-y-3"
       >
-        <li
-          v-for="(course, index) in settings.courses"
-          :key="course"
-          class="flex items-center justify-between px-4 py-3.5"
-          :class="index > 0 ? 'border-t border-zinc-800' : ''"
+        <h3 class="text-sm font-semibold text-zinc-300">{{ semester }}</h3>
+        <ul
+          v-if="settings.courses.some((course) => course.semester === semester)"
+          class="space-y-3"
         >
-          <span class="text-sm font-medium">{{ course }}</span>
-          <button
-            type="button"
-            :aria-label="`Remover ${course}`"
-            class="flex h-9 w-9 items-center justify-center rounded-full text-zinc-500 transition hover:bg-red-400/10 hover:text-red-300"
-            @click="removeCourse(course)"
+          <li
+            v-for="course in settings.courses.filter((item) => item.semester === semester)"
+            :key="course.id"
+            class="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4"
           >
-            <Trash2 :size="17" />
+            <div class="flex items-center gap-2">
+              <input
+                v-model="course.name"
+                type="text"
+                maxlength="60"
+                :aria-label="`Nome da cadeira (${semester})`"
+                class="min-w-0 flex-1 rounded-lg bg-zinc-950 px-3 py-2 text-sm font-medium outline-none focus:ring-1 focus:ring-lime-300"
+              />
+              <button
+                type="button"
+                :aria-label="`Remover ${course.name}`"
+                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 transition hover:bg-red-400/10 hover:text-red-300"
+                @click="removeCourse(course.id, course.name)"
+              >
+                <Trash2 :size="17" />
+              </button>
+            </div>
+            <label class="block space-y-2">
+              <span class="text-xs text-zinc-500">Método de avaliação</span>
+              <input
+                v-model="course.evaluationMethod"
+                type="text"
+                maxlength="80"
+                placeholder="Exame Final, Avaliação Contínua, Projeto + Teste..."
+                :aria-label="`Método de avaliação de ${course.name}`"
+                class="w-full rounded-lg bg-zinc-950 px-3 py-2 text-sm outline-none placeholder:text-zinc-600 focus:ring-1 focus:ring-lime-300"
+              />
+            </label>
+          </li>
+        </ul>
+        <p
+          v-else
+          class="rounded-xl border border-dashed border-zinc-800 px-4 py-3 text-sm text-zinc-500"
+        >
+          Ainda sem cadeiras neste semestre.
+        </p>
+        <form class="flex gap-2" @submit.prevent="addCourse(semester)">
+          <input
+            v-model="newCourseNames[semester]"
+            type="text"
+            maxlength="60"
+            :placeholder="`Nova cadeira — ${semester}`"
+            :aria-label="`Nova cadeira (${semester})`"
+            class="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-sm outline-none transition placeholder:text-zinc-600 focus:border-lime-300"
+          />
+          <button
+            type="submit"
+            class="rounded-xl bg-lime-300 px-4 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-lime-200"
+          >
+            Adicionar
           </button>
-        </li>
-      </ul>
-      <div
-        v-else
-        class="rounded-2xl border border-dashed border-zinc-800 px-4 py-5 text-sm text-zinc-500"
-      >
-        Ainda não adicionaste cadeiras.
-      </div>
+        </form>
+      </section>
     </section>
 
     <RouterLink
