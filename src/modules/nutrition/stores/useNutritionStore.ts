@@ -41,6 +41,10 @@ export interface FoodInput {
   fat: number
 }
 
+export interface MealFoodInput extends FoodInput {
+  grams: number
+}
+
 interface NutritionState {
   foods: Food[]
   entries: FoodEntry[]
@@ -312,6 +316,64 @@ export const useNutritionStore = defineStore('nutrition', () => {
     return entry
   }
 
+  function addMealEntries(input: {
+    date: string
+    meal: Meal
+    items: MealFoodInput[]
+  }): FoodEntry[] {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+      throw new Error('Seleciona uma data válida.')
+    }
+    if (!isMeal(input.meal)) throw new Error('Seleciona uma refeição válida.')
+    if (!input.items.length) throw new Error('Adiciona pelo menos um alimento.')
+
+    for (const item of input.items) {
+      if (!item.name.trim()) throw new Error('Indica o nome de cada alimento.')
+      if (!isNonNegativeNumber(item.grams) || item.grams === 0) {
+        throw new Error('Indica uma quantidade em gramas superior a zero para cada alimento.')
+      }
+      if (![item.calories, item.protein, item.carbs, item.fat].every(isNonNegativeNumber)) {
+        throw new Error('Os valores nutricionais têm de ser números não negativos.')
+      }
+    }
+
+    const timestamp = Date.now()
+    const newFoods: Food[] = []
+    const newEntries: FoodEntry[] = []
+    input.items.forEach((item, index) => {
+      const food: Food = {
+        id: createId(),
+        name: item.name.trim(),
+        calories: (item.calories * 100) / item.grams,
+        protein: (item.protein * 100) / item.grams,
+        carbs: (item.carbs * 100) / item.grams,
+        fat: (item.fat * 100) / item.grams,
+        favorite: false,
+        custom: true,
+      }
+      newFoods.push(food)
+      newEntries.push({
+        id: createId(),
+        foodId: food.id,
+        foodName: food.name,
+        date: input.date,
+        meal: input.meal,
+        grams: item.grams,
+        calories: item.calories,
+        protein: item.protein,
+        carbs: item.carbs,
+        fat: item.fat,
+        note: '',
+        photo: null,
+        createdAt: timestamp + index,
+      })
+    })
+
+    foods.value.push(...newFoods)
+    entries.value.push(...newEntries)
+    return newEntries
+  }
+
   function duplicateEntry(id: string): FoodEntry {
     const entry = entries.value.find((item) => item.id === id)
     if (!entry) throw new Error('O registo selecionado já não existe.')
@@ -355,6 +417,7 @@ export const useNutritionStore = defineStore('nutrition', () => {
     removeFood,
     toggleFavorite,
     addEntry,
+    addMealEntries,
     duplicateEntry,
     repeatEntries,
     removeEntry,
