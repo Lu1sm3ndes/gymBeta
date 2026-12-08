@@ -15,6 +15,8 @@ interface AiAccessResult {
   service: ReturnType<typeof createServiceClient>
 }
 
+export type DailyAiQuotaStatus = 'allowed' | 'limited' | 'unavailable'
+
 export async function authorizeAiRequest(
   req: ApiRequest,
 ): Promise<
@@ -86,6 +88,28 @@ export async function consumeDailyAiQuota(
     return data === null || data === false ? 'limited' : 'allowed'
   } catch (error) {
     console.error(`Unable to reserve the ${endpoint} AI quota.`, error)
+    return 'unavailable'
+  }
+}
+
+export async function checkDailyAiQuota(
+  service: ReturnType<typeof createServiceClient>,
+  profileSlug: string,
+  endpoint: string,
+  dailyLimit: number,
+): Promise<DailyAiQuotaStatus> {
+  try {
+    const { data, error } = await service.client.rpc('check_profile_ai_quota', {
+      p_profile_slug: profileSlug,
+      p_endpoint: endpoint,
+      p_daily_limit: dailyLimit,
+    })
+    if (error) throw error
+    if (data === true) return 'allowed'
+    if (data === false) return 'limited'
+    throw new Error('The AI quota check returned an invalid response.')
+  } catch (error) {
+    console.error(`Unable to check the ${endpoint} AI quota.`, error)
     return 'unavailable'
   }
 }

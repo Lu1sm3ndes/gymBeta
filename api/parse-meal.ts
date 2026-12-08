@@ -1,4 +1,8 @@
-import { authorizeAiRequest, consumeDailyAiQuota } from '../src/server/aiAccess.js'
+import {
+  authorizeAiRequest,
+  checkDailyAiQuota,
+  consumeDailyAiQuota,
+} from '../src/server/aiAccess.js'
 
   interface ApiRequest {
     method?: string
@@ -130,7 +134,7 @@ import { authorizeAiRequest, consumeDailyAiQuota } from '../src/server/aiAccess.
         return
       }
 
-      const quota = await consumeDailyAiQuota(
+      const quota = await checkDailyAiQuota(
         authorization.value.service,
         authorization.value.profile.profile_slug,
         'parse-meal',
@@ -174,7 +178,7 @@ import { authorizeAiRequest, consumeDailyAiQuota } from '../src/server/aiAccess.
                 ],
               },
               contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: { responseMimeType: 'application/json' },
+              generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 2500 },
             }),
             signal: controller.signal,
           },
@@ -238,6 +242,21 @@ import { authorizeAiRequest, consumeDailyAiQuota } from '../src/server/aiAccess.
         const items = parsed.items.map(normalizeParsedFood)
         if (items.some((item) => item === null)) {
           res.status(502).json({ error: 'A API Gemini devolveu uma lista de alimentos inválida.' })
+          return
+        }
+
+        const quota = await consumeDailyAiQuota(
+          authorization.value.service,
+          authorization.value.profile.profile_slug,
+          'parse-meal',
+          8,
+        )
+        if (quota === 'limited') {
+          res.status(429).json({ error: 'Atingiste o limite diário de 8 pedidos para esta função.' })
+          return
+        }
+        if (quota === 'unavailable') {
+          res.status(503).json({ error: 'Não foi possível verificar o limite diário de pedidos.' })
           return
         }
 

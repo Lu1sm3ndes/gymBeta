@@ -38,12 +38,21 @@ only; never put a service-role key in the frontend.
 Run the migrations in order:
 [`supabase/migrations/20261207000000_secure_app_sync.sql`](./supabase/migrations/20261207000000_secure_app_sync.sql)
 followed by
-[`supabase/migrations/add_profiles.sql`](./supabase/migrations/add_profiles.sql).
-The profiles migration assigns existing app-state rows to `luis`, keeps the
-existing sync-key/module payload format, and scopes new state and media uploads
-to the authenticated profile. It also promotes `luis` to `admin`; the first
-successful profile login provisions or links the corresponding Supabase Auth
-user using the synthetic email `luis@profiles.gym-macro-tracker.invalid`.
+[`supabase/migrations/add_profiles.sql`](./supabase/migrations/add_profiles.sql),
+[`supabase/migrations/20261207010000_weight_habits_and_workout_plans.sql`](./supabase/migrations/20261207010000_weight_habits_and_workout_plans.sql),
+[`supabase/migrations/20261208000000_profile_task_categories_and_gym_equipment.sql`](./supabase/migrations/20261208000000_profile_task_categories_and_gym_equipment.sql),
+and
+[`supabase/migrations/20261208010000_account_canonical_app_state.sql`](./supabase/migrations/20261208010000_account_canonical_app_state.sql).
+The profiles migration assigns existing app-state rows to `luis` and scopes
+state and media uploads to the authenticated profile. The latest migration
+consolidates each profile's old device-keyed app-state rows to a canonical
+`profile_slug:module` key, selecting the newest `updated_at` and retaining the
+legacy rows as a fallback. New synchronization uses the account's
+`profile_slug` across devices; server-side timestamp checks prevent forced syncs
+from replacing newer cloud data. The migration also promotes `luis` to `admin`;
+the first successful profile login provisions or links the corresponding
+Supabase Auth user using the synthetic email
+`luis@profiles.gym-macro-tracker.invalid`.
 The `app-media` bucket remains public to preserve existing photo URLs; anyone
 who already has a media URL can still view that photo.
 
@@ -68,11 +77,12 @@ the profile's server-side `role`; an authenticated `user` cannot access
 ## AI Meal Estimation
 
 Set `GEMINI_API_KEY` as a server-side environment variable in the Vercel project
-settings to enable meal descriptions, Coach IA, and meal suggestions. The key
-is used only by server-side API handlers; do not expose it through a `VITE_`
-variable. Daily limits are 8 `parse-meal` requests, 5 `coach` requests, and 7
-meal suggestions per profile (20 total AI requests at most); counters are stored
-in Supabase.
+settings to enable meal descriptions, Coach IA, meal suggestions, and workout
+generation. The key is used only by server-side API handlers; do not expose it
+through a `VITE_` variable. Daily limits per profile are 8 `parse-meal`, 5
+`coach`, 7 `suggest-meal`, and 5 `generate-workout` requests (25 total across
+the four endpoints); counters are stored in Supabase. Requests count only after
+Gemini returns a valid response.
 
 ### Compile and Hot-Reload for Development
 
@@ -84,6 +94,12 @@ npm run dev
 
 ```sh
 npm run build
+```
+
+### Run Tests
+
+```sh
+npm test
 ```
 
 ### Lint with [ESLint](https://eslint.org/)

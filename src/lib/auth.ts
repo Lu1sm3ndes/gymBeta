@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import type { Session } from '@supabase/supabase-js'
-import { supabase } from './supabase'
+import { setProfileSyncKey, supabase } from './supabase'
 
 const PROFILE_EMAIL_DOMAIN = 'profiles.gym-macro-tracker.invalid'
 const PROFILE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{2,63}$/
@@ -23,10 +23,22 @@ export interface ProfileSession {
 export const authSession = ref<Session | null>(null)
 export const authUser = computed(() => authSession.value?.user ?? null)
 export const profileSession = ref<ProfileSession | null>(loadProfileSession())
-export const currentProfileSlug = computed(() => getSlugFromEmail(authUser.value?.email))
+export const currentProfileSlug = computed(
+  () =>
+    getSlugFromEmail(authUser.value?.email) ??
+    (authInitialized.value ? profileSession.value?.slug ?? null : null),
+)
 export const authInitialized = ref(false)
 
 let initialization: Promise<void> | null = null
+let onlineRevalidationRegistered = false
+
+class ProfileValidationUnavailableError extends Error {
+  constructor() {
+    super('A validação do perfil está temporariamente indisponível.')
+    this.name = 'ProfileValidationUnavailableError'
+  }
+}
 
 export class InvalidLoginNameError extends Error {
   constructor() {
@@ -154,7 +166,10 @@ async function restoreProfileFromApi(session: Session): Promise<void> {
     cache: 'no-store',
   })
   const result: unknown = await response.json()
-  if (!response.ok) throw new Error('Não foi possível validar a conta atual.')
+  if (!response.ok) {
+    if (response.status >= 500) throw new ProfileValidationUnavailableError()
+    throw new Error('Não foi possível validar a conta atual.')
+  }
   if (
     typeof result !== 'object' ||
     result === null ||
@@ -172,6 +187,37 @@ async function restoreProfileFromApi(session: Session): Promise<void> {
   saveProfileSession(profile)
 }
 
+function isTemporaryValidationFailure(error: unknown): boolean {
+  return (
+    (typeof navigator !== 'undefined' && !navigator.onLine) ||
+    error instanceof TypeError ||
+    error instanceof ProfileValidationUnavailableError
+  )
+}
+
+function registerOnlineRevalidation(): void {
+  if (typeof window === 'undefined' || onlineRevalidationRegistered) return
+  onlineRevalidationRegistered = true
+  window.addEventListener('online', () => {
+    void (async () => {
+      if (!supabase) return
+      if (!authSession.value) {
+        const { data, error } = await supabase.auth.getSession()
+        if (error) throw error
+        authSession.value = data.session
+        setProfileSyncKey(getSlugFromEmail(data.session?.user.email ?? undefined) ?? '')
+        if (!data.session && profileSession.value) {
+          profileSession.value = null
+          window.localStorage.removeItem(PROFILE_SESSION_STORAGE_KEY)
+        }
+      }
+      if (authSession.value) await refreshProfileSession()
+    })().catch((error: unknown) => {
+      console.error('Unable to revalidate the cached profile session.', error)
+    })
+  })
+}
+
 export async function refreshProfileSession(): Promise<void> {
   const session = authSession.value
   if (!session) throw new Error('A sessão expirou. Inicia sessão novamente.')
@@ -182,6 +228,7 @@ export function initializeAuth(): Promise<void> {
   if (initialization) return initialization
 
   initialization = (async () => {
+    setProfileSyncKey(profileSession.value?.slug ?? '')
     if (!supabase) {
       authSession.value = null
       profileSession.value = null
@@ -190,21 +237,44 @@ export function initializeAuth(): Promise<void> {
 
     supabase.auth.onAuthStateChange((_event, session) => {
       authSession.value = session
+      setProfileSyncKey(getSlugFromEmail(session?.user.email ?? undefined) ?? '')
       if (!session) {
         profileSession.value = null
         window.localStorage.removeItem(PROFILE_SESSION_STORAGE_KEY)
       }
     })
 
+    registerOnlineRevalidation()
     const { data: sessionData, error } = await supabase.auth.getSession()
     if (error) throw error
     authSession.value = sessionData.session
-    if (sessionData.session) await restoreProfileFromApi(sessionData.session)
+    setProfileSyncKey(getSlugFromEmail(sessionData.session?.user.email ?? undefined) ?? '')
+    if (!sessionData.session && navigator.onLine && profileSession.value) {
+      profileSession.value = null
+      window.localStorage.removeItem(PROFILE_SESSION_STORAGE_KEY)
+    }
+    if (sessionData.session) {
+      const sessionSlug = getSlugFromEmail(sessionData.session.user.email)
+      try {
+        await restoreProfileFromApi(sessionData.session)
+      } catch (error) {
+        if (
+          !isTemporaryValidationFailure(error) ||
+          profileSession.value?.slug !== sessionSlug
+        ) {
+          throw error
+        }
+        console.warn('Using the cached profile session until the connection is restored.', error)
+      }
+    }
   })()
     .catch((error: unknown) => {
       console.error('Unable to initialize authentication.', error)
-      authSession.value = null
-      profileSession.value = null
+      if (!isTemporaryValidationFailure(error)) {
+        authSession.value = null
+        profileSession.value = null
+        setProfileSyncKey('')
+      }
     })
     .finally(() => {
       authInitialized.value = true
@@ -258,12 +328,14 @@ export async function signInWithName(name: string, password: string): Promise<vo
   })
   if (error) throw error
   authSession.value = data.session
+  setProfileSyncKey(profile.slug)
 
   try {
     saveProfileSession(profile)
   } catch (error) {
     await supabase.auth.signOut({ scope: 'local' })
     authSession.value = null
+    setProfileSyncKey('')
     throw error
   }
 }
@@ -278,6 +350,7 @@ export async function signOutCurrentSession(): Promise<void> {
     }
   } finally {
     authSession.value = null
+    setProfileSyncKey('')
     profileSession.value = null
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(PROFILE_SESSION_STORAGE_KEY)

@@ -1,7 +1,7 @@
 import { computed, reactive, watch } from 'vue'
 import { currentProfileSlug } from './auth'
 import { getProfileStorageKey } from './profileData'
-import { isSupabaseConfigured, profileSyncKey, supabase } from './supabase'
+import { isSupabaseConfigured, supabase } from './supabase'
 
 export type CloudSyncStatus = 'synced' | 'offline' | 'saving'
 
@@ -17,6 +17,7 @@ const moduleStatuses = reactive<Record<ModuleKey, CloudSyncStatus>>({
 })
 const syncControllers = new Set<{
   syncNow: () => Promise<void>
+  flushPending: () => Promise<void>
   refresh: (preferRemote?: boolean) => Promise<void>
 }>()
 
@@ -24,11 +25,23 @@ export async function forceSyncAll(): Promise<void> {
   await Promise.all([...syncControllers].map((controller) => controller.syncNow()))
 }
 
+export async function flushPendingSync(): Promise<void> {
+  await Promise.all([...syncControllers].map((controller) => controller.flushPending()))
+}
+
 export async function refreshSyncAll(preferRemote = false): Promise<void> {
   await Promise.all(
     [...syncControllers].map((controller) => controller.refresh(preferRemote)),
   )
 }
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => void flushPendingSync())
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void flushPendingSync()
+  })
+}
+
 export const cloudSyncStatus = computed<CloudSyncStatus>(() => {
   if (!isSupabaseConfigured || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     return 'offline'
@@ -151,7 +164,37 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
   let started = false
   let syncing = false
   let retryAfterSync = false
+  let retryAttempt = 0
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+
+  function isTransientSyncError(error: unknown): boolean {
+    if (error instanceof TypeError) return true
+    if (typeof error !== 'object' || error === null) return false
+    const record = error as { status?: unknown; code?: unknown; name?: unknown }
+    return (
+      record.name === 'AbortError' ||
+      (typeof record.status === 'number' &&
+        (record.status === 0 || record.status === 408 || record.status === 429 || record.status >= 500)) ||
+      (typeof record.code === 'string' && record.code.startsWith('08'))
+    )
+  }
+
+  function scheduleRetry(action: () => Promise<void>): void {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.onLine ||
+      retryTimer !== undefined
+    ) {
+      return
+    }
+    const delay = Math.min(1000 * 2 ** retryAttempt, 30_000)
+    retryAttempt += 1
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined
+      void action()
+    }, delay)
+  }
 
   function writeLocalTimestamp(timestamp: string, profileSlug = currentProfileSlug.value): void {
     const scopedStorageKey = getProfileStorageKey(storageKey, profileSlug)
@@ -175,11 +218,14 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
 
   function scheduleUpload(): void {
     if (debounceTimer) clearTimeout(debounceTimer)
+    if (retryTimer) clearTimeout(retryTimer)
+    retryTimer = undefined
+    retryAttempt = 0
     moduleStatuses[moduleKey] = 'saving'
     debounceTimer = setTimeout(() => {
       debounceTimer = undefined
       void uploadLatestState()
-    }, 800)
+    }, 3500)
   }
 
   function saveLocalState(): void {
@@ -190,10 +236,7 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
     scheduleUpload()
   }
 
-  async function uploadLatestState(
-    force = false,
-    profileSlug = currentProfileSlug.value,
-  ): Promise<void> {
+  async function uploadLatestState(profileSlug = currentProfileSlug.value): Promise<void> {
     if (!profileSlug || !supabase || typeof navigator === 'undefined' || !navigator.onLine) {
       moduleStatuses[moduleKey] = 'offline'
       return
@@ -208,12 +251,12 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
     const uploadGeneration = generation
 
     try {
-      const scopedModuleKey = `${profileSyncKey.value}:${moduleKey}`
+      const scopedModuleKey = `${profileSlug}:${moduleKey}`
       const stateSnapshot = cloneState(getState())
       const replacements = await uploadEmbeddedPhotos(
         stateSnapshot,
         profileSlug,
-        profileSyncKey.value,
+        profileSlug,
         moduleKey,
       )
       if (currentProfileSlug.value !== profileSlug) return
@@ -235,7 +278,6 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
         p_module_key: scopedModuleKey,
         p_data: cloneState(getState()),
         p_updated_at: updatedAt,
-        p_force: force,
       })
       if (error) throw error
       if (!isAppStateRow(data)) throw new Error('Supabase returned an invalid sync response.')
@@ -243,10 +285,15 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
       await afterCloudSave?.(data.data, profileSlug)
       if (currentProfileSlug.value !== profileSlug) return
 
+      retryAttempt = 0
       if (generation === uploadGeneration) {
         writeLocalTimestamp(data.updated_at, profileSlug)
-        if (Date.parse(data.updated_at) > Date.parse(updatedAt) && !force) {
-          applyRemoteRow(data, profileSlug)
+        if (
+          Date.parse(data.updated_at) > Date.parse(updatedAt) ||
+          (Date.parse(data.updated_at) === Date.parse(updatedAt) &&
+            JSON.stringify(data.data) !== JSON.stringify(getState()))
+        ) {
+          await applyRemoteRow(data, profileSlug)
           return
         }
         moduleStatuses[moduleKey] = 'synced'
@@ -256,6 +303,9 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
     } catch (error) {
       console.error(`Unable to synchronize ${moduleKey} with Supabase.`, error)
       moduleStatuses[moduleKey] = 'offline'
+      if (isTransientSyncError(error)) {
+        scheduleRetry(() => uploadLatestState(profileSlug))
+      }
     } finally {
       isApplyingCloudState = false
       syncing = false
@@ -276,8 +326,8 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
     moduleStatuses[moduleKey] = 'saving'
     const startingGeneration = generation
     try {
-      const scopedModuleKey = `${profileSyncKey.value}:${moduleKey}`
-      const { data, error } = await supabase
+      const scopedModuleKey = `${profileSlug}:${moduleKey}`
+      const { data: canonicalData, error } = await supabase
         .from('app_state')
         .select('data, updated_at')
         .eq('profile_slug', profileSlug)
@@ -286,14 +336,30 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
       if (error) throw error
       if (currentProfileSlug.value !== profileSlug) return
 
+      let remoteData = canonicalData
+      if (!remoteData) {
+        const { data: legacyData, error: legacyError } = await supabase
+          .from('app_state')
+          .select('data, updated_at')
+          .eq('profile_slug', profileSlug)
+          .like('module_key', `%:${moduleKey}`)
+          .neq('module_key', scopedModuleKey)
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        if (legacyError) throw legacyError
+        remoteData = legacyData
+      }
+      if (currentProfileSlug.value !== profileSlug) return
+
       const scopedStorageKey = getProfileStorageKey(storageKey, profileSlug)
       if (!scopedStorageKey) return
       const hasLocalData = window.localStorage.getItem(scopedStorageKey) !== null
       const localTimestamp = window.localStorage.getItem(`${scopedStorageKey}:updated_at`)
-      const remoteRow = isAppStateRow(data) ? data : null
+      const remoteRow = isAppStateRow(remoteData) ? remoteData : null
 
       if (remoteRow && preferRemote && generation === startingGeneration) {
-        applyRemoteRow(remoteRow, profileSlug)
+        await applyRemoteRow(remoteRow, profileSlug)
         return
       }
 
@@ -302,7 +368,7 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
         generation === startingGeneration &&
         !hasLocalData
       ) {
-        applyRemoteRow(remoteRow, profileSlug)
+        await applyRemoteRow(remoteRow, profileSlug)
         return
       }
 
@@ -312,18 +378,21 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
         localTimestamp &&
         Date.parse(remoteRow.updated_at) > Date.parse(localTimestamp)
       ) {
-        applyRemoteRow(remoteRow, profileSlug)
+        await applyRemoteRow(remoteRow, profileSlug)
         return
       }
 
-      await uploadLatestState(false, profileSlug)
+      await uploadLatestState(profileSlug)
     } catch (error) {
       console.error(`Unable to load ${moduleKey} from Supabase.`, error)
       moduleStatuses[moduleKey] = 'offline'
+      if (isTransientSyncError(error)) {
+        scheduleRetry(() => reconcileWithCloud(preferRemote))
+      }
     }
   }
 
-  function applyRemoteRow(row: AppStateRow, profileSlug: string): void {
+  async function applyRemoteRow(row: AppStateRow, profileSlug: string): Promise<void> {
     if (currentProfileSlug.value !== profileSlug) return
     isApplyingCloudState = true
     try {
@@ -335,10 +404,11 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
       }
       persistLocalState(profileSlug)
       writeLocalTimestamp(row.updated_at, profileSlug)
-      moduleStatuses[moduleKey] = 'synced'
     } finally {
       isApplyingCloudState = false
     }
+    await afterCloudSave?.(row.data, profileSlug)
+    if (currentProfileSlug.value === profileSlug) moduleStatuses[moduleKey] = 'synced'
   }
 
   function start(): void {
@@ -363,10 +433,17 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
     generation += 1
     persistLocalState(profileSlug)
     writeLocalTimestamp(new Date().toISOString(), profileSlug)
-    await uploadLatestState(true, profileSlug)
+    await uploadLatestState(profileSlug)
   }
 
-  syncControllers.add({ syncNow, refresh: reconcileWithCloud })
+  async function flushPending(): Promise<void> {
+    if (!debounceTimer) return
+    clearTimeout(debounceTimer)
+    debounceTimer = undefined
+    await uploadLatestState()
+  }
+
+  syncControllers.add({ syncNow, flushPending, refresh: reconcileWithCloud })
 
   watch(currentProfileSlug, (profileSlug, previousSlug) => {
     if (!started || profileSlug === previousSlug) return
@@ -391,7 +468,12 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
   })
 
   if (typeof window !== 'undefined') {
-    window.addEventListener('online', retry)
+    window.addEventListener('online', () => {
+      if (retryTimer) clearTimeout(retryTimer)
+      retryTimer = undefined
+      retryAttempt = 0
+      retry()
+    })
     window.addEventListener('offline', () => {
       moduleStatuses[moduleKey] = 'offline'
     })

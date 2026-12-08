@@ -1,4 +1,8 @@
-import { authorizeAiRequest, consumeDailyAiQuota } from '../src/server/aiAccess.js'
+import {
+  authorizeAiRequest,
+  checkDailyAiQuota,
+  consumeDailyAiQuota,
+} from '../src/server/aiAccess.js'
 
 interface ApiRequest {
   method?: string
@@ -324,7 +328,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       return
     }
 
-    const quota = await consumeDailyAiQuota(
+    const quota = await checkDailyAiQuota(
       authorization.value.service,
       authorization.value.profile.profile_slug,
       'coach',
@@ -368,7 +372,7 @@ ${JSON.stringify(coachInput)}`
               ],
             },
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json' },
+            generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 2500 },
           }),
           signal: controller.signal,
         },
@@ -422,6 +426,21 @@ ${JSON.stringify(coachInput)}`
       const analysis = normalizeAnalysis(parsed)
       if (!analysis) {
         res.status(502).json({ error: 'A API Gemini devolveu uma análise incompleta ou inválida.' })
+        return
+      }
+
+      const consumed = await consumeDailyAiQuota(
+        authorization.value.service,
+        authorization.value.profile.profile_slug,
+        'coach',
+        5,
+      )
+      if (consumed === 'limited') {
+        res.status(429).json({ error: 'Atingiste o limite diário de 5 pedidos para o Coach IA.' })
+        return
+      }
+      if (consumed === 'unavailable') {
+        res.status(503).json({ error: 'Não foi possível verificar o limite diário de pedidos.' })
         return
       }
 

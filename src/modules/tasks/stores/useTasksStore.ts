@@ -50,6 +50,7 @@ interface TasksState {
 }
 
 export const STORAGE_KEY = 'gym-macro-tracker:tasks'
+const STRUCTURED_SYNC_STORAGE_KEY = `${STORAGE_KEY}:structured-sync`
 const DEFAULT_CATEGORIES = [
   { key: 'university', name: 'Universidade', color: '#a3e635' },
   { key: 'sport', name: 'Desporto', color: '#38bdf8' },
@@ -208,6 +209,7 @@ export const useTasksStore = defineStore('tasks', () => {
   const initialState = loadTasksState()
   const categories = ref<TaskCategory[]>(initialState.categories)
   const tasks = ref<Task[]>(initialState.tasks)
+  let lastStructuredSyncSnapshot: string | null = null
   const universityTasks = computed(() => tasks.value.filter((task) => task.category === 'Uni'))
   const generalTasks = computed(() => tasks.value.filter((task) => task.category === 'Geral'))
   const sync = createOfflineSync<TasksState>({
@@ -225,6 +227,19 @@ export const useTasksStore = defineStore('tasks', () => {
     async afterCloudSave(value, profileSlug) {
       const state = normalizeTasksState(value, profileSlug)
       if (!state || !supabase) throw new Error('Os dados das tarefas não são válidos para sincronizar.')
+      const snapshot = JSON.stringify({ profileSlug, state })
+      const markerKey = getProfileStorageKey(STRUCTURED_SYNC_STORAGE_KEY, profileSlug)
+      let savedSnapshot = lastStructuredSyncSnapshot
+      if (markerKey) {
+        try {
+          savedSnapshot = window.localStorage.getItem(markerKey)
+          lastStructuredSyncSnapshot = savedSnapshot
+        } catch (error) {
+          console.error('Unable to read the structured task sync marker.', error)
+        }
+      }
+      if (savedSnapshot === snapshot) return
+
       const { error } = await supabase.rpc('sync_profile_tasks', {
         p_profile_slug: profileSlug,
         p_categories: state.categories.map((category) => ({
@@ -248,6 +263,14 @@ export const useTasksStore = defineStore('tasks', () => {
         })),
       })
       if (error) throw error
+      lastStructuredSyncSnapshot = snapshot
+      if (markerKey) {
+        try {
+          window.localStorage.setItem(markerKey, snapshot)
+        } catch (error) {
+          console.error('Unable to save the structured task sync marker.', error)
+        }
+      }
     },
   })
 

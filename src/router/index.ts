@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { flushPendingSync } from '../lib/offlineSync'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -38,6 +39,10 @@ const router = createRouter({
       component: () => import('../modules/settings/views/SettingsView.vue'),
     },
   ],
+})
+
+router.afterEach(() => {
+  void flushPendingSync()
 })
 
 export default router

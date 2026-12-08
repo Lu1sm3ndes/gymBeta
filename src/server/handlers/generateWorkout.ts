@@ -1,4 +1,8 @@
-import { authorizeAiRequest, consumeDailyAiQuota } from '../aiAccess.js'
+import {
+  authorizeAiRequest,
+  checkDailyAiQuota,
+  consumeDailyAiQuota,
+} from '../aiAccess.js'
 
 interface ApiRequest {
   method?: string
@@ -213,7 +217,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       return
     }
 
-    const quota = await consumeDailyAiQuota(
+    const quota = await checkDailyAiQuota(
       authorization.value.service,
       profileSlug,
       'generate-workout',
@@ -253,7 +257,7 @@ Responde exclusivamente com JSON válido, sem markdown, no formato {"days":[{"da
               ],
             },
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json' },
+            generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 6000 },
           }),
           signal: controller.signal,
         },
@@ -290,6 +294,21 @@ Responde exclusivamente com JSON válido, sem markdown, no formato {"days":[{"da
       )
       if (!plan) {
         res.status(502).json({ error: 'A API Gemini devolveu um plano incompleto ou inválido.' })
+        return
+      }
+
+      const consumed = await consumeDailyAiQuota(
+        authorization.value.service,
+        profileSlug,
+        'generate-workout',
+        5,
+      )
+      if (consumed === 'limited') {
+        res.status(429).json({ error: 'Atingiste o limite diário de 5 planos de treino por perfil.' })
+        return
+      }
+      if (consumed === 'unavailable') {
+        res.status(503).json({ error: 'Não foi possível verificar o limite diário de pedidos.' })
         return
       }
 
