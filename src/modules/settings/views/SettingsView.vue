@@ -3,7 +3,6 @@ import { computed, onMounted, ref } from 'vue'
 import {
   ChevronRight,
   CloudUpload,
-  Copy,
   Download,
   LogOut,
   Plus,
@@ -29,9 +28,7 @@ import {
 import {
   cloudSyncStatus,
   forceSyncAll,
-  refreshSyncAll,
 } from '../../../lib/offlineSync'
-import { profileSyncKey, setProfileSyncKey } from '../../../lib/supabase'
 import { STORAGE_KEY as SETTINGS_KEY } from '../stores/useSettingsStore'
 import {
   isValidNutritionState,
@@ -82,8 +79,13 @@ const adminGoalKeys = ['calories', 'protein', 'carbs', 'fat'] as const
 const userManagementMessage = ref('')
 const userManagementError = ref('')
 const isManagingUsers = ref(false)
-const syncKeyDraft = ref(profileSyncKey.value)
 const syncMessage = ref('')
+const currentPassword = ref('')
+const newPassword = ref('')
+const confirmNewPassword = ref('')
+const passwordChangeMessage = ref('')
+const passwordChangeError = ref('')
+const isChangingPassword = ref(false)
 const backupMessage = ref('')
 const backupInput = ref<HTMLInputElement | null>(null)
 const isSyncingNow = ref(false)
@@ -390,36 +392,6 @@ function updateAssessment(
   }
 }
 
-async function copySyncKey(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(profileSyncKey.value)
-    syncMessage.value = 'Código copiado.'
-  } catch (error) {
-    console.error('Unable to copy the profile sync key.', error)
-    syncMessage.value = 'Não foi possível copiar. Seleciona o código manualmente.'
-  }
-}
-
-async function applySyncKey(): Promise<void> {
-  syncMessage.value = ''
-  try {
-    const newSyncKey = syncKeyDraft.value.trim().toLocaleLowerCase('en-US')
-    const keyChanged = newSyncKey !== profileSyncKey.value
-    setProfileSyncKey(syncKeyDraft.value)
-    isSyncingNow.value = true
-    await refreshSyncAll(keyChanged)
-    syncMessage.value =
-      cloudSyncStatus.value === 'synced'
-        ? 'Código aplicado. A sincronização foi atualizada.'
-        : 'Código guardado, mas não foi possível sincronizar. Verifica a ligação e a configuração Supabase.'
-  } catch (error) {
-    syncMessage.value =
-      error instanceof Error ? error.message : 'Não foi possível aplicar o código.'
-  } finally {
-    isSyncingNow.value = false
-  }
-}
-
 async function synchronizeNow(): Promise<void> {
   isSyncingNow.value = true
   syncMessage.value = ''
@@ -434,6 +406,69 @@ async function synchronizeNow(): Promise<void> {
       error instanceof Error ? error.message : 'Não foi possível sincronizar agora.'
   } finally {
     isSyncingNow.value = false
+  }
+}
+
+async function changeOwnPassword(): Promise<void> {
+  passwordChangeError.value = ''
+  passwordChangeMessage.value = ''
+  if (newPassword.value !== confirmNewPassword.value) {
+    passwordChangeError.value = 'As palavras-passe novas não coincidem.'
+    return
+  }
+
+  const token = authSession.value?.access_token
+  if (!token) {
+    passwordChangeError.value = 'A sessão expirou. Inicia sessão novamente.'
+    return
+  }
+
+  isChangingPassword.value = true
+  let passwordWasUpdated = false
+  try {
+    const response = await fetch('/api/profile?action=change-password', {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        currentPassword: currentPassword.value,
+        newPassword: newPassword.value,
+      }),
+    })
+    let result: unknown
+    try {
+      result = await response.json()
+    } catch (error) {
+      throw new Error('O servidor devolveu uma resposta inválida.', { cause: error })
+    }
+    if (!response.ok) {
+      const message =
+        typeof result === 'object' &&
+        result !== null &&
+        'error' in result &&
+        typeof result.error === 'string'
+          ? result.error
+          : 'Não foi possível alterar a palavra-passe.'
+      throw new Error(message)
+    }
+
+    passwordWasUpdated = true
+    await refreshProfileSession()
+    passwordChangeMessage.value = 'Palavra-passe atualizada.'
+  } catch (error) {
+    passwordChangeError.value =
+      passwordWasUpdated
+        ? 'A palavra-passe foi alterada, mas não foi possível atualizar as credenciais da sessão.'
+        : error instanceof Error
+          ? error.message
+          : 'Não foi possível alterar a palavra-passe.'
+  } finally {
+    currentPassword.value = ''
+    newPassword.value = ''
+    confirmNewPassword.value = ''
+    isChangingPassword.value = false
   }
 }
 
@@ -588,66 +623,7 @@ function getRequiredProfileStorageKey(baseKey: string): string {
       <p class="mt-2 text-sm text-zinc-500">
         As alterações são guardadas automaticamente neste dispositivo.
       </p>
-      <p
-        role="status"
-        aria-live="polite"
-        class="mt-3 inline-flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400"
-      >
-        <span class="h-1.5 w-1.5 rounded-full" :class="syncStatusColor" />
-        {{ syncStatusLabel }}
-      </p>
     </header>
-
-    <section aria-labelledby="sync-key-title" class="space-y-3 rounded-3xl border border-zinc-800 bg-zinc-900 p-5">
-      <div>
-        <h2 id="sync-key-title" class="text-lg font-semibold">Sincronização por código</h2>
-        <p class="mt-1 text-sm text-zinc-500">
-          Usa o mesmo código nos teus dispositivos. Quem o tiver pode aceder aos dados sincronizados.
-        </p>
-      </div>
-      <label class="block space-y-2">
-        <span class="text-sm text-zinc-400">Código do perfil</span>
-        <input
-          v-model="syncKeyDraft"
-          type="text"
-          minlength="3"
-          maxlength="64"
-          autocomplete="off"
-          autocapitalize="none"
-          spellcheck="false"
-          class="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3 font-mono text-sm outline-none focus:border-lime-300"
-        />
-      </label>
-      <div class="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          class="flex items-center justify-center gap-2 rounded-xl border border-zinc-700 px-3 py-3 text-sm font-medium text-zinc-300"
-          @click="copySyncKey"
-        >
-          <Copy :size="16" /> Copiar
-        </button>
-        <button
-          type="button"
-          :disabled="isSyncingNow"
-          class="rounded-xl bg-lime-300 px-3 py-3 text-sm font-semibold text-zinc-950 disabled:opacity-50"
-          @click="applySyncKey"
-        >
-          Aplicar
-        </button>
-      </div>
-      <button
-        type="button"
-        :disabled="isSyncingNow"
-        class="flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-700 px-3 py-3 text-sm font-medium text-zinc-300 disabled:opacity-50"
-        @click="synchronizeNow"
-      >
-        <CloudUpload :size="17" />
-        {{ isSyncingNow ? 'A sincronizar…' : 'Forçar Sincronização Agora' }}
-      </button>
-      <p v-if="syncMessage" role="status" aria-live="polite" class="text-sm text-zinc-400">
-        {{ syncMessage }}
-      </p>
-    </section>
 
     <section
       aria-labelledby="account-session-title"
@@ -660,6 +636,81 @@ function getRequiredProfileStorageKey(baseKey: string): string {
           Para mudar de conta, termina a sessão e entra com outro nome.
         </p>
       </div>
+      <p
+        role="status"
+        aria-live="polite"
+        class="inline-flex items-center gap-2 self-start rounded-full border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-400"
+      >
+        <span class="h-1.5 w-1.5 rounded-full" :class="syncStatusColor" />
+        {{ syncStatusLabel }}
+      </p>
+      <button
+        type="button"
+        :disabled="isSyncingNow"
+        class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-zinc-700 px-3 py-3 text-sm font-medium text-zinc-300 disabled:opacity-50"
+        @click="synchronizeNow"
+      >
+        <CloudUpload :size="17" />
+        {{ isSyncingNow ? 'A sincronizar…' : 'Forçar Sincronização Agora' }}
+      </button>
+      <p v-if="syncMessage" role="status" aria-live="polite" class="text-sm text-zinc-400">
+        {{ syncMessage }}
+      </p>
+      <details class="rounded-2xl border border-zinc-800 bg-zinc-950 p-4">
+        <summary class="cursor-pointer text-sm font-medium text-zinc-200">
+          Alterar palavra-passe
+        </summary>
+        <form class="mt-4 space-y-3" @submit.prevent="changeOwnPassword">
+          <label class="block min-w-0 space-y-1.5">
+            <span class="text-xs text-zinc-400">Palavra-passe atual</span>
+            <input
+              v-model="currentPassword"
+              type="password"
+              required
+              maxlength="128"
+              autocomplete="current-password"
+              class="w-full min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-base outline-none focus:border-lime-300"
+            />
+          </label>
+          <label class="block min-w-0 space-y-1.5">
+            <span class="text-xs text-zinc-400">Nova palavra-passe</span>
+            <input
+              v-model="newPassword"
+              type="password"
+              required
+              minlength="8"
+              maxlength="128"
+              autocomplete="new-password"
+              class="w-full min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-base outline-none focus:border-lime-300"
+            />
+          </label>
+          <label class="block min-w-0 space-y-1.5">
+            <span class="text-xs text-zinc-400">Confirmar nova palavra-passe</span>
+            <input
+              v-model="confirmNewPassword"
+              type="password"
+              required
+              minlength="8"
+              maxlength="128"
+              autocomplete="new-password"
+              class="w-full min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-base outline-none focus:border-lime-300"
+            />
+          </label>
+          <p v-if="passwordChangeError" role="alert" class="text-sm text-red-300">
+            {{ passwordChangeError }}
+          </p>
+          <p v-if="passwordChangeMessage" role="status" class="text-sm text-lime-200">
+            {{ passwordChangeMessage }}
+          </p>
+          <button
+            type="submit"
+            :disabled="isChangingPassword"
+            class="flex min-h-11 w-full items-center justify-center rounded-xl bg-lime-300 px-4 py-2.5 text-sm font-semibold text-zinc-950 disabled:opacity-50"
+          >
+            {{ isChangingPassword ? 'A atualizar…' : 'Guardar nova palavra-passe' }}
+          </button>
+        </form>
+      </details>
       <button
         type="button"
         :disabled="isSigningOut"

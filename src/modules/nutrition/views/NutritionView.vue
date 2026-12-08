@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChevronDown, ImagePlus, Plus, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, Copy, ImagePlus, Plus, Trash2 } from 'lucide-vue-next'
 import { createId } from '../../../utils/createId'
 import { profileSession } from '../../../lib/auth'
 import {
@@ -60,6 +60,14 @@ const macroRows: { key: NutritionMacro; label: string; color: string }[] = [
 
 const dateEntries = computed(() =>
   nutrition.entries.filter((entry) => entry.date === selectedDate.value),
+)
+const previousDate = computed(() => {
+  const date = new Date(`${selectedDate.value}T12:00:00`)
+  date.setDate(date.getDate() - 1)
+  return localDate(date)
+})
+const previousDateEntries = computed(() =>
+  nutrition.entries.filter((entry) => entry.date === previousDate.value),
 )
 const totals = computed(() => ({
   calories: sumMacro(dateEntries.value, 'calories'),
@@ -451,6 +459,13 @@ function deleteEntry(entry: FoodEntry): void {
   notice.value = `${entry.foodName} removido do diário.`
 }
 
+function copyFromYesterday(): void {
+  const count = nutrition.repeatEntries(previousDate.value, selectedDate.value)
+  notice.value = count
+    ? `${count} ${count === 1 ? 'registo copiado' : 'registos copiados'} de ontem.`
+    : 'Não há refeições registadas ontem para copiar.'
+}
+
 function addFrequentMeal(meal: FrequentMeal): void {
   try {
     selectedDate.value = localDate(new Date())
@@ -499,15 +514,26 @@ function addFrequentMeal(meal: FrequentMeal): void {
         </label>
       </div>
 
-      <div
-        class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-400"
-      >
-        <span>Restantes em {{ dateLabel }}:</span>
-        <strong class="text-zinc-200">{{ formatMacro(remainingMacro('calories'), 0) }} kcal</strong>
-        <span>·</span>
-        <strong class="text-zinc-200"
-          >{{ formatMacro(remainingMacro('protein')) }} g proteína</strong
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div
+          class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs text-zinc-400"
         >
+          <span>Restantes em {{ dateLabel }}:</span>
+          <strong class="text-zinc-200">{{ formatMacro(remainingMacro('calories'), 0) }} kcal</strong>
+          <span>·</span>
+          <strong class="text-zinc-200"
+            >{{ formatMacro(remainingMacro('protein')) }} g proteína</strong
+          >
+        </div>
+        <button
+          type="button"
+          :disabled="previousDateEntries.length === 0"
+          class="flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-zinc-700 px-3 py-2.5 text-sm font-medium text-zinc-300 transition hover:border-lime-300/60 hover:text-lime-200 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+          @click="copyFromYesterday"
+        >
+          <Copy :size="16" />
+          Copiar de ontem
+        </button>
       </div>
 
       <div class="grid grid-cols-2 gap-3">

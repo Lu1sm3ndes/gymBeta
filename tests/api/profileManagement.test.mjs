@@ -3,7 +3,11 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import test from 'node:test'
 import { createJiti } from 'jiti'
-import { createProfileManagementHandler } from '../../src/server/profileManagement.ts'
+import {
+  createOwnPasswordHandler,
+  createProfileManagementHandler,
+} from '../../src/server/profileManagement.ts'
+import { hashAccessCode, verifyAccessCode } from '../../src/server/profileSecurity.ts'
 
 const jiti = createJiti(import.meta.url)
 
@@ -59,6 +63,32 @@ async function request(store, { method = 'GET', token = 'valid-token', body } = 
   }
 
   await createProfileManagementHandler(() => store)(req, response)
+  return { statusCode, body: responseBody, headers }
+}
+
+async function requestOwnPassword(store, { method = 'PUT', token = 'valid-token', body } = {}) {
+  let statusCode = 0
+  let responseBody
+  const headers = {}
+  const response = {
+    status(code) {
+      statusCode = code
+      return this
+    },
+    setHeader(name, value) {
+      headers[name] = value
+    },
+    json(value) {
+      responseBody = value
+    },
+  }
+  const req = {
+    method,
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    body,
+  }
+
+  await createOwnPasswordHandler(() => store, verifyAccessCode)(req, response)
   return { statusCode, body: responseBody, headers }
 }
 
@@ -136,6 +166,39 @@ test('changes a profile password without returning it', async () => {
   assert.equal(response.statusCode, 200)
   assert.deepEqual(calls, [['changePassword', 'ana', 'auth-target', 'changed-pass-123']])
   assert.equal(JSON.stringify(response.body).includes('changed-pass-123'), false)
+})
+
+test('allows an authenticated user to change only their own password after verification', async () => {
+  const { calls, store } = createStore({
+    findProfileCredentialsByAuthUserId: async (userId) =>
+      userId === 'auth-luis'
+        ? { profile_slug: 'luis', access_code: hashAccessCode('current-pass-123') }
+        : null,
+  })
+  const response = await requestOwnPassword(store, {
+    body: { currentPassword: 'current-pass-123', newPassword: 'new-pass-123' },
+  })
+
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(response.body, { updated: true })
+  assert.deepEqual(calls, [['changePassword', 'luis', 'auth-luis', 'new-pass-123']])
+  assert.equal(JSON.stringify(response.body).includes('new-pass-123'), false)
+})
+
+test('rejects an incorrect current password without updating the profile', async () => {
+  const { calls, store } = createStore({
+    findProfileCredentialsByAuthUserId: async () => ({
+      profile_slug: 'luis',
+      access_code: hashAccessCode('current-pass-123'),
+    }),
+  })
+  const response = await requestOwnPassword(store, {
+    body: { currentPassword: 'wrong-pass-123', newPassword: 'new-pass-123' },
+  })
+
+  assert.equal(response.statusCode, 403)
+  assert.match(response.body.error, /atual está incorreta/)
+  assert.deepEqual(calls, [])
 })
 
 test('does not allow deleting the administrator profile', async () => {

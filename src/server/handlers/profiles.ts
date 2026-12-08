@@ -1,11 +1,16 @@
 import { createClient } from '@supabase/supabase-js'
 import {
+  createOwnPasswordHandler,
   createProfileManagementHandler,
   ProfileConflictError,
   ProfileServiceUnavailableError,
 } from '../profileManagement.js'
 import type { ProfileManagementStore } from '../profileManagement.js'
-import { hashAccessCode, PROFILE_EMAIL_DOMAIN } from '../profileSecurity.js'
+import {
+  hashAccessCode,
+  PROFILE_EMAIL_DOMAIN,
+  verifyAccessCode,
+} from '../profileSecurity.js'
 
 function createProfileStore(): ProfileManagementStore {
   const supabaseUrl = process.env.SUPABASE_URL?.trim() || process.env.VITE_SUPABASE_URL?.trim()
@@ -35,6 +40,16 @@ function createProfileStore(): ProfileManagementStore {
         .maybeSingle()
       if (error) throw error
       return data ? { profile_slug: data.profile_slug, role: data.role } : null
+    },
+
+    async findProfileCredentialsByAuthUserId(userId) {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('profile_slug, access_code')
+        .eq('auth_user_id', userId)
+        .maybeSingle()
+      if (error) throw error
+      return data ? { profile_slug: data.profile_slug, access_code: data.access_code } : null
     },
 
     async listProfiles() {
@@ -173,5 +188,6 @@ function createProfileStore(): ProfileManagementStore {
 }
 
 const handler = createProfileManagementHandler(createProfileStore)
+export const ownPasswordHandler = createOwnPasswordHandler(createProfileStore, verifyAccessCode)
 
 export default handler

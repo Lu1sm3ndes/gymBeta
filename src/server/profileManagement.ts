@@ -29,6 +29,9 @@ interface ProfileSummary {
 export interface ProfileManagementStore {
   authenticate(accessToken: string): Promise<{ id: string } | null>
   findProfileByAuthUserId(userId: string): Promise<{ profile_slug: string; role: string } | null>
+  findProfileCredentialsByAuthUserId(
+    userId: string,
+  ): Promise<{ profile_slug: string; access_code: string } | null>
   listProfiles(): Promise<ProfileSummary[]>
   createProfile(
     slug: string,
@@ -99,6 +102,66 @@ function isDailyGoals(value: unknown): value is ProfileSummary['daily_goals'] {
 
 function sendError(res: ApiResponse, status: number, error: string): void {
   res.status(status).json({ error })
+}
+
+export function createOwnPasswordHandler(
+  loadStore: () => Promise<ProfileManagementStore> | ProfileManagementStore,
+  verifyCurrentPassword: (password: string, storedHash: string) => boolean,
+) {
+  return async function ownPasswordHandler(req: ApiRequest, res: ApiResponse): Promise<void> {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Vary', 'Authorization')
+
+    if (req.method !== 'PUT') {
+      res.setHeader('Allow', 'PUT')
+      sendError(res, 405, 'Método não permitido.')
+      return
+    }
+
+    const accessToken = parseBearerToken(req)
+    if (!accessToken) {
+      sendError(res, 401, 'É necessária uma sessão autenticada.')
+      return
+    }
+    if (
+      !isRecord(req.body) ||
+      typeof req.body.currentPassword !== 'string' ||
+      !isValidPassword(req.body.newPassword)
+    ) {
+      sendError(res, 400, 'Indica a palavra-passe atual e uma nova palavra-passe válida.')
+      return
+    }
+
+    try {
+      const store = await loadStore()
+      const user = await store.authenticate(accessToken)
+      if (!user) {
+        sendError(res, 401, 'A sessão não é válida.')
+        return
+      }
+
+      const profile = await store.findProfileCredentialsByAuthUserId(user.id)
+      if (!profile) {
+        sendError(res, 403, 'A conta não está associada a um perfil.')
+        return
+      }
+      if (!verifyCurrentPassword(req.body.currentPassword, profile.access_code)) {
+        sendError(res, 403, 'A palavra-passe atual está incorreta.')
+        return
+      }
+
+      await store.changePassword(profile.profile_slug, user.id, req.body.newPassword)
+      res.status(200).json({ updated: true })
+    } catch (error) {
+      console.error('Unable to change the authenticated profile password.', error)
+      if (error instanceof ProfileServiceUnavailableError) {
+        sendError(res, 503, 'A gestão de perfis não está configurada no servidor.')
+        return
+      }
+
+      sendError(res, 500, 'Ocorreu um erro ao alterar a palavra-passe.')
+    }
+  }
 }
 
 export function createProfileManagementHandler(

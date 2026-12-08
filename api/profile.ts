@@ -1,5 +1,5 @@
 import authHandler from '../src/server/handlers/auth.js'
-import profilesHandler from '../src/server/handlers/profiles.js'
+import profilesHandler, { ownPasswordHandler } from '../src/server/handlers/profiles.js'
 import updateProfileGoalsHandler from '../src/server/handlers/updateProfileGoals.js'
 
 interface ApiRequest {
@@ -34,6 +34,7 @@ const handlers: Record<string, Handler> = {
   auth: authHandler,
   'admin-users': profilesHandler,
   profiles: profilesHandler,
+  'change-password': ownPasswordHandler,
   'update-profile-goals': updateProfileGoalsHandler,
 }
 

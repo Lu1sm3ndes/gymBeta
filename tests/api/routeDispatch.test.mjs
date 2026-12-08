@@ -63,6 +63,12 @@ test('dispatches profile actions and rejects unknown actions', async () => {
   })
   assert.equal(admin.statusCode, 401)
 
+  const password = await invoke(profileHandler, {
+    method: 'GET',
+    query: { action: 'change-password' },
+  })
+  assert.equal(password.statusCode, 405)
+
   const unknown = await invoke(profileHandler, {
     method: 'GET',
     query: { action: 'unknown' },
