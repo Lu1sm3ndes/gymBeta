@@ -32,6 +32,8 @@ export interface CourseAssessment {
 interface SettingsState {
   gymName: string
   equipmentBrand: string
+  equipment: string[]
+  gymConfigured: boolean
   dailyGoals: DailyGoals
   currentWeight: number | null
   targetWeight: number | null
@@ -69,9 +71,12 @@ function createDefaultCourses(): Course[] {
 
 function createDefaultState(): SettingsState {
   const profile = profileSession.value
+  const isLegacyProfile = profileSession.value?.slug === 'luis'
   return {
-    gymName: 'Sports Place · Braga',
-    equipmentBrand: 'Precor',
+    gymName: isLegacyProfile ? 'Sports Place · Braga' : '',
+    equipmentBrand: isLegacyProfile ? 'Precor' : '',
+    equipment: [],
+    gymConfigured: isLegacyProfile,
     dailyGoals: profile?.dailyGoals ?? {
       calories: 2000,
       protein: 150,
@@ -83,6 +88,13 @@ function createDefaultState(): SettingsState {
     coachNotes: profile?.notes ?? '',
     courses: createDefaultCourses(),
   }
+}
+
+function inferGymConfigured(gymName: string): boolean {
+  return (
+    profileSession.value?.slug === 'luis' ||
+    (gymName.trim().length > 0 && gymName.trim() !== 'Sports Place · Braga')
+  )
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -185,6 +197,10 @@ export function isValidSettingsState(value: unknown): boolean {
     isRecord(value) &&
     typeof value.gymName === 'string' &&
     typeof value.equipmentBrand === 'string' &&
+    (value.equipment === undefined ||
+      (Array.isArray(value.equipment) &&
+        value.equipment.every((item) => typeof item === 'string' && item.length <= 80))) &&
+    (value.gymConfigured === undefined || typeof value.gymConfigured === 'boolean') &&
     isDailyGoals(value.dailyGoals) &&
     isWeight(value.currentWeight) &&
     isWeight(value.targetWeight) &&
@@ -243,6 +259,13 @@ function loadSettings(): SettingsState {
       gymName: typeof parsed.gymName === 'string' ? parsed.gymName : defaults.gymName,
       equipmentBrand:
         typeof parsed.equipmentBrand === 'string' ? parsed.equipmentBrand : defaults.equipmentBrand,
+      equipment: Array.isArray(parsed.equipment)
+        ? [...new Set(parsed.equipment.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean))]
+        : [],
+      gymConfigured:
+        typeof parsed.gymConfigured === 'boolean'
+          ? parsed.gymConfigured
+          : inferGymConfigured(typeof parsed.gymName === 'string' ? parsed.gymName : ''),
       dailyGoals: isDailyGoals(parsed.dailyGoals) ? parsed.dailyGoals : defaults.dailyGoals,
       currentWeight: isWeight(parsed.currentWeight) ? parsed.currentWeight : defaults.currentWeight,
       targetWeight: isWeight(parsed.targetWeight) ? parsed.targetWeight : defaults.targetWeight,
@@ -263,6 +286,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const initialState = loadSettings()
   const gymName = ref(initialState.gymName)
   const equipmentBrand = ref(initialState.equipmentBrand)
+  const equipment = ref<string[]>(initialState.equipment)
+  const gymConfigured = ref(initialState.gymConfigured)
   const dailyGoals = ref<DailyGoals>(initialState.dailyGoals)
   const currentWeight = ref<number | null>(initialState.currentWeight)
   const targetWeight = ref<number | null>(initialState.targetWeight)
@@ -275,6 +300,8 @@ export const useSettingsStore = defineStore('settings', () => {
     getState: () => ({
       gymName: gymName.value,
       equipmentBrand: equipmentBrand.value,
+      equipment: equipment.value,
+      gymConfigured: gymConfigured.value,
       dailyGoals: dailyGoals.value,
       currentWeight: currentWeight.value,
       targetWeight: targetWeight.value,
@@ -286,6 +313,10 @@ export const useSettingsStore = defineStore('settings', () => {
         !isRecord(value) ||
         typeof value.gymName !== 'string' ||
         typeof value.equipmentBrand !== 'string' ||
+        (value.equipment !== undefined &&
+          (!Array.isArray(value.equipment) ||
+            !value.equipment.every((item: unknown) => typeof item === 'string' && item.length <= 80))) ||
+        (value.gymConfigured !== undefined && typeof value.gymConfigured !== 'boolean') ||
         !isDailyGoals(value.dailyGoals) ||
         !isWeight(value.currentWeight) ||
         !isWeight(value.targetWeight) ||
@@ -300,6 +331,13 @@ export const useSettingsStore = defineStore('settings', () => {
 
       gymName.value = value.gymName
       equipmentBrand.value = value.equipmentBrand
+      equipment.value = Array.isArray(value.equipment)
+        ? [...new Set(value.equipment.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean))]
+        : []
+      gymConfigured.value =
+        typeof value.gymConfigured === 'boolean'
+          ? value.gymConfigured
+          : inferGymConfigured(value.gymName)
       dailyGoals.value = value.dailyGoals
       currentWeight.value = value.currentWeight
       targetWeight.value = value.targetWeight
@@ -310,7 +348,7 @@ export const useSettingsStore = defineStore('settings', () => {
   })
 
   watch(
-    [gymName, equipmentBrand, dailyGoals, currentWeight, targetWeight, coachNotes, courses],
+    [gymName, equipmentBrand, equipment, gymConfigured, dailyGoals, currentWeight, targetWeight, coachNotes, courses],
     sync.saveLocalState,
     { deep: true, flush: 'sync' },
   )
@@ -395,9 +433,30 @@ export const useSettingsStore = defineStore('settings', () => {
     course.assessments = course.assessments.filter((item) => item.id !== assessmentId)
   }
 
+  function addEquipment(name: string): void {
+    const equipmentName = name.trim()
+    if (!equipmentName || equipmentName.length > 80) {
+      throw new Error('O nome do equipamento é obrigatório (até 80 caracteres).')
+    }
+    if (equipment.value.some((item) => item.toLocaleLowerCase('pt-PT') === equipmentName.toLocaleLowerCase('pt-PT'))) {
+      throw new Error('Esse equipamento já está na lista.')
+    }
+    equipment.value.push(equipmentName)
+  }
+
+  function removeEquipment(name: string): void {
+    equipment.value = equipment.value.filter((item) => item !== name)
+  }
+
+  function setGymConfigured(configured: boolean): void {
+    gymConfigured.value = configured
+  }
+
   return {
     gymName,
     equipmentBrand,
+    equipment,
+    gymConfigured,
     dailyGoals,
     currentWeight,
     targetWeight,
@@ -409,5 +468,8 @@ export const useSettingsStore = defineStore('settings', () => {
     addAssessment,
     updateAssessment,
     removeAssessment,
+    addEquipment,
+    removeEquipment,
+    setGymConfigured,
   }
 })

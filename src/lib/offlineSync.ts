@@ -44,6 +44,7 @@ interface OfflineSyncOptions<T> {
   loadState: () => T
   getState: () => T
   applyCloudState: (value: unknown) => boolean
+  afterCloudSave?: (value: unknown, profileSlug: string) => Promise<void>
 }
 
 interface AppStateRow {
@@ -144,7 +145,7 @@ async function uploadEmbeddedPhotos(
 }
 
 export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
-  const { moduleKey, storageKey, loadState, getState, applyCloudState } = options
+  const { moduleKey, storageKey, loadState, getState, applyCloudState, afterCloudSave } = options
   let generation = 0
   let isApplyingCloudState = false
   let started = false
@@ -238,6 +239,8 @@ export function createOfflineSync<T>(options: OfflineSyncOptions<T>) {
       })
       if (error) throw error
       if (!isAppStateRow(data)) throw new Error('Supabase returned an invalid sync response.')
+      if (currentProfileSlug.value !== profileSlug) return
+      await afterCloudSave?.(data.data, profileSlug)
       if (currentProfileSlug.value !== profileSlug) return
 
       if (generation === uploadGeneration) {

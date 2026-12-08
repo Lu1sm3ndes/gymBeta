@@ -104,6 +104,22 @@ const newCourseNames = ref<Record<Semester, string>>({
 const semesters: Semester[] = ['1.º Semestre', '2.º Semestre']
 const courseMessage = ref('')
 const isSigningOut = ref(false)
+const equipmentDraft = ref('')
+const equipmentError = ref('')
+const isCopyingGym = ref(false)
+const commercialEquipment = [
+  'Halteres',
+  'Barra e discos',
+  'Polia / cabos',
+  'Leg press',
+  'Cadeira extensora',
+  'Cadeira flexora',
+  'Banco e barra de supino',
+  'Máquina de remada',
+  'Puxada alta',
+  'Bicicleta estática',
+  'Passadeira',
+]
 const backupKeys = [
   SETTINGS_KEY,
   NUTRITION_KEY,
@@ -269,6 +285,87 @@ function removeCourse(id: string, name: string): void {
   courseMessage.value = `${name} removida.`
 }
 
+function chooseCommercialGym(): void {
+  settings.gymName = 'Ginásio Comercial Padrão'
+  settings.equipmentBrand = 'Equipamento variado'
+  settings.equipment = [...commercialEquipment]
+  settings.setGymConfigured(true)
+  equipmentError.value = ''
+}
+
+function chooseCustomGym(): void {
+  settings.gymName = ''
+  settings.equipmentBrand = ''
+  settings.equipment = []
+  settings.setGymConfigured(true)
+  equipmentError.value = ''
+}
+
+async function copyLuisGym(): Promise<void> {
+  const profile = profileSession.value
+  if (!profile?.slug || !profile.accessCode) {
+    equipmentError.value = 'Inicia sessão para copiar o equipamento.'
+    return
+  }
+  isCopyingGym.value = true
+  equipmentError.value = ''
+  try {
+    const response = await fetch('/api/ai-tools', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'copy-gym-equipment',
+        profileSlug: profile.slug,
+        accessCode: profile.accessCode,
+      }),
+    })
+    let result: unknown
+    try {
+      result = await response.json()
+    } catch (error) {
+      throw new Error('O servidor devolveu uma resposta inválida.', { cause: error })
+    }
+    if (
+      !response.ok ||
+      typeof result !== 'object' ||
+      result === null ||
+      !('gymName' in result) ||
+      typeof result.gymName !== 'string' ||
+      !('equipmentBrand' in result) ||
+      typeof result.equipmentBrand !== 'string' ||
+      !('equipment' in result) ||
+      !Array.isArray(result.equipment) ||
+      !result.equipment.every((item: unknown) => typeof item === 'string')
+    ) {
+      const message =
+        typeof result === 'object' && result !== null && 'error' in result && typeof result.error === 'string'
+          ? result.error
+          : 'Não foi possível carregar o equipamento do perfil luis.'
+      throw new Error(message)
+    }
+    settings.gymName = result.gymName
+    settings.equipmentBrand = result.equipmentBrand
+    settings.equipment = [...new Set(result.equipment.map((item: string) => item.trim()).filter(Boolean))]
+    settings.setGymConfigured(true)
+  } catch (error) {
+    equipmentError.value =
+      error instanceof Error ? error.message : 'Não foi possível copiar o equipamento.'
+  } finally {
+    isCopyingGym.value = false
+  }
+}
+
+function addGymEquipment(): void {
+  equipmentError.value = ''
+  try {
+    settings.addEquipment(equipmentDraft.value)
+    equipmentDraft.value = ''
+    settings.setGymConfigured(true)
+  } catch (error) {
+    equipmentError.value = error instanceof Error ? error.message : 'Não foi possível adicionar equipamento.'
+  }
+}
+
 function updateAssessment(
   courseId: string,
   assessmentId: string,
@@ -359,6 +456,8 @@ function exportBackup(): void {
         settings: {
           gymName: settings.gymName,
           equipmentBrand: settings.equipmentBrand,
+          equipment: settings.equipment,
+          gymConfigured: settings.gymConfigured,
           dailyGoals: settings.dailyGoals,
           currentWeight: settings.currentWeight,
           targetWeight: settings.targetWeight,
@@ -372,7 +471,7 @@ function exportBackup(): void {
           sessions: workout.sessions,
           activeSession: workout.activeSession,
         },
-        tasks: tasks.tasks,
+        tasks: tasks.exportState(),
         progress: { weighIns: progress.weighIns, goals: progress.goals },
       },
     }
@@ -853,6 +952,38 @@ function getRequiredProfileStorageKey(baseKey: string): string {
         <h2 id="gym-profile-title" class="text-lg font-semibold">Perfil do ginásio</h2>
         <p class="mt-1 text-sm text-zinc-500">Este contexto aparece junto ao teu treino.</p>
       </div>
+      <div v-if="!settings.gymConfigured" class="grid gap-3">
+        <button
+          type="button"
+          class="min-w-0 rounded-2xl border border-lime-300/30 bg-lime-300/10 p-4 text-left transition hover:border-lime-300"
+          @click="chooseCommercialGym"
+        >
+          <span class="block font-semibold text-lime-200">Ginásio Comercial Padrão</span>
+          <span class="mt-1 block text-sm text-zinc-400">
+            Pré-carrega halteres, barra, cabos, máquinas de pernas e cardio.
+          </span>
+        </button>
+        <button
+          type="button"
+          :disabled="isCopyingGym"
+          class="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-900 p-4 text-left transition hover:border-zinc-600 disabled:opacity-50"
+          @click="copyLuisGym"
+        >
+          <span class="block font-semibold">Mesmo ginásio que o luis (Copiar equipamento)</span>
+          <span class="mt-1 block text-sm text-zinc-400">
+            {{ isCopyingGym ? 'A copiar…' : 'Copia uma lista independente; o histórico continua separado.' }}
+          </span>
+        </button>
+        <button
+          type="button"
+          class="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-900 p-4 text-left transition hover:border-zinc-600"
+          @click="chooseCustomGym"
+        >
+          <span class="block font-semibold">Personalizado / Começar do zero</span>
+          <span class="mt-1 block text-sm text-zinc-400">Define o teu ginásio e adiciona o equipamento manualmente.</span>
+        </button>
+      </div>
+      <p v-if="equipmentError" role="alert" class="text-sm text-red-300">{{ equipmentError }}</p>
       <label class="block space-y-2 rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
         <span class="block text-sm text-zinc-400">Ginásio</span>
         <input
@@ -871,9 +1002,43 @@ function getRequiredProfileStorageKey(baseKey: string): string {
           class="w-full bg-transparent text-base font-medium outline-none"
         />
         <span class="block text-xs text-zinc-500">
-          A maioria das máquinas do ginásio são Precor.
+          Indica a marca principal ou deixa em branco para um ginásio personalizado.
         </span>
       </label>
+      <div class="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+        <div>
+          <h3 class="text-sm font-semibold">Equipamento disponível</h3>
+          <p class="mt-1 text-xs text-zinc-500">
+            O gerador de treinos usa apenas esta lista e o equipamento das rotinas deste perfil.
+          </p>
+        </div>
+        <form class="flex min-w-0 gap-2" @submit.prevent="addGymEquipment">
+          <input
+            v-model="equipmentDraft"
+            type="text"
+            maxlength="80"
+            aria-label="Adicionar equipamento"
+            placeholder="Ex.: Polia dupla"
+            class="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm outline-none focus:border-lime-300"
+          />
+          <button type="submit" aria-label="Adicionar equipamento" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-zinc-800 text-lime-300">
+            <Plus :size="18" />
+          </button>
+        </form>
+        <ul v-if="settings.equipment.length" class="flex flex-wrap gap-2">
+          <li
+            v-for="item in settings.equipment"
+            :key="item"
+            class="inline-flex max-w-full items-center gap-2 rounded-full border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300"
+          >
+            <span class="break-words">{{ item }}</span>
+            <button type="button" :aria-label="`Remover ${item}`" class="shrink-0 text-zinc-500 hover:text-red-300" @click="settings.removeEquipment(item)">
+              <Trash2 :size="13" />
+            </button>
+          </li>
+        </ul>
+        <p v-else class="text-xs text-zinc-500">Ainda não foi adicionado equipamento.</p>
+      </div>
     </section>
 
     <section aria-labelledby="courses-title" class="space-y-4">

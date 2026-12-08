@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { CalendarDays, Check, Plus, Trash2 } from 'lucide-vue-next'
-import { RouterLink } from 'vue-router'
+import { CalendarDays, Check, Pencil, Plus, Trash2, X } from 'lucide-vue-next'
 import {
   getCourseGradeSummary,
   useSettingsStore,
@@ -13,237 +12,224 @@ import { useTasksStore, type Task, type TaskCategory } from '../stores/useTasksS
 const taskStore = useTasksStore()
 const settings = useSettingsStore()
 const semesters: Semester[] = ['1.º Semestre', '2.º Semestre']
-const categoryFilters: Array<'Todas' | TaskCategory> = ['Todas', 'Uni', 'Geral']
+const filters = ['Todas', 'Pendentes', 'Para hoje', 'Concluídas'] as const
+type TaskFilter = (typeof filters)[number]
 const selectedSemester = ref<Semester>('1.º Semestre')
 const selectedCourseFilter = ref('all')
-const categoryFilter = ref<'Todas' | TaskCategory>('Todas')
-const isFormOpen = ref(false)
-const title = ref('')
-const category = ref<TaskCategory>('Uni')
-const formSemester = ref<Semester>('1.º Semestre')
-const formCourseId = ref('')
-const dueDate = ref('')
-const formError = ref('')
+const taskFilter = ref<TaskFilter>('Todas')
+const newCategoryOpen = ref(false)
+const categoryName = ref('')
+const categoryColor = ref('#a3e635')
+const categoryError = ref('')
+const editingCategoryId = ref<string | null>(null)
+const editedCategoryName = ref('')
+const editedCategoryColor = ref('#a3e635')
+const quickTaskTitles = ref<Record<string, string>>({})
+const editingTaskId = ref<string | null>(null)
+const editedTaskTitle = ref('')
+const taskError = ref('')
 
 const currentCourses = computed(() =>
   settings.courses.filter((course) => course.semester === selectedSemester.value),
 )
-const formCourses = computed(() =>
-  settings.courses.filter((course) => course.semester === formSemester.value),
-)
-const selectedFilterCourse = computed(() =>
-  currentCourses.value.find((course) => course.id === selectedCourseFilter.value),
-)
-const pendingCount = computed(
-  () =>
-    taskStore.tasks.filter((task) => task.semester === selectedSemester.value && !task.completed)
-      .length,
-)
-
 watch(selectedSemester, () => {
   selectedCourseFilter.value = 'all'
 })
-
-watch(
-  formCourses,
-  (courses) => {
-    if (!courses.some((course) => course.id === formCourseId.value)) {
-      formCourseId.value = courses[0]?.id ?? ''
-    }
-  },
-  { immediate: true },
+const today = computed(() => {
+  const date = new Date()
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+})
+const visibleCategories = computed(() =>
+  [...taskStore.categories].sort((a, b) => a.sortOrder - b.sortOrder),
 )
-
 const visibleTasks = computed(() =>
   taskStore.tasks
     .filter((task) => task.semester === selectedSemester.value)
-    .filter((task) => categoryFilter.value === 'Todas' || task.category === categoryFilter.value)
     .filter((task) => {
       if (selectedCourseFilter.value === 'all') return true
-      const course = selectedFilterCourse.value
-      if (!course) return false
-      return task.courseId === course.id || task.tags.includes(course.name)
+      const course = settings.courses.find((item) => item.id === selectedCourseFilter.value)
+      return task.courseId === selectedCourseFilter.value || Boolean(course && task.tags.includes(course.name))
+    })
+    .filter((task) => {
+      if (taskFilter.value === 'Pendentes') return !task.completed
+      if (taskFilter.value === 'Concluídas') return task.completed
+      if (taskFilter.value === 'Para hoje') return !task.completed && task.dueDate !== null && task.dueDate <= today.value
+      return true
     })
     .sort((a, b) => {
       if (a.completed !== b.completed) return Number(a.completed) - Number(b.completed)
       return (a.dueDate ?? '9999-12-31').localeCompare(b.dueDate ?? '9999-12-31')
     }),
 )
+const pendingCount = computed(
+  () => taskStore.tasks.filter((task) => task.semester === selectedSemester.value && !task.completed).length,
+)
 
-watch(currentCourses, (courses) => {
-  if (
-    selectedCourseFilter.value !== 'all' &&
-    !courses.some((course) => course.id === selectedCourseFilter.value)
-  ) {
-    selectedCourseFilter.value = 'all'
+function tasksForCategory(categoryId: string): Task[] {
+  return taskStore.tasks
+    .filter((task) => task.categoryId === categoryId && task.semester === selectedSemester.value)
+    .filter((task) => {
+      if (selectedCourseFilter.value === 'all') return true
+      const course = settings.courses.find((item) => item.id === selectedCourseFilter.value)
+      return task.courseId === selectedCourseFilter.value || Boolean(course && task.tags.includes(course.name))
+    })
+}
+
+function pendingInCategory(categoryId: string): number {
+  return tasksForCategory(categoryId).filter((task) => !task.completed).length
+}
+
+function completedInCategory(categoryId: string): number {
+  return tasksForCategory(categoryId).filter((task) => task.completed).length
+}
+
+function addTask(category: TaskCategory): void {
+  taskError.value = ''
+  try {
+    taskStore.addTask({
+      title: quickTaskTitles.value[category.id] ?? '',
+      categoryId: category.id,
+      category: category.name.toLocaleLowerCase('pt-PT') === 'universidade' ? 'Uni' : 'Geral',
+      semester: selectedSemester.value,
+    })
+    quickTaskTitles.value[category.id] = ''
+  } catch (error) {
+    taskError.value = error instanceof Error ? error.message : 'Não foi possível criar a tarefa.'
   }
-})
+}
 
-function addTask(): void {
-  if (!title.value.trim()) {
-    formError.value = 'Escreve um nome para a tarefa.'
-    return
+function createCategory(): void {
+  categoryError.value = ''
+  try {
+    taskStore.addCategory(categoryName.value, categoryColor.value)
+    categoryName.value = ''
+    categoryColor.value = '#a3e635'
+    newCategoryOpen.value = false
+  } catch (error) {
+    categoryError.value = error instanceof Error ? error.message : 'Não foi possível criar a categoria.'
   }
+}
 
-  if (category.value === 'Uni' && !formCourseId.value) {
-    formError.value = 'Adiciona ou seleciona uma cadeira para este semestre.'
-    return
+function startCategoryEdit(category: TaskCategory): void {
+  editingCategoryId.value = category.id
+  editedCategoryName.value = category.name
+  editedCategoryColor.value = category.color
+  categoryError.value = ''
+}
+
+function saveCategoryEdit(category: TaskCategory): void {
+  categoryError.value = ''
+  try {
+    taskStore.updateCategory(category.id, {
+      name: editedCategoryName.value,
+      color: editedCategoryColor.value,
+    })
+    editingCategoryId.value = null
+  } catch (error) {
+    categoryError.value = error instanceof Error ? error.message : 'Não foi possível editar a categoria.'
   }
+}
 
-  const course =
-    category.value === 'Uni'
-      ? formCourses.value.find((item) => item.id === formCourseId.value)
-      : undefined
+function deleteCategory(category: TaskCategory): void {
+  if (!window.confirm(`Apagar "${category.name}"? As tarefas serão movidas para outra categoria.`)) return
+  try {
+    taskStore.removeCategory(category.id)
+    categoryError.value = ''
+  } catch (error) {
+    categoryError.value = error instanceof Error ? error.message : 'Não foi possível apagar a categoria.'
+  }
+}
 
-  taskStore.addTask({
-    title: title.value,
-    category: category.value,
-    semester: formSemester.value,
-    courseId: course?.id ?? null,
-    tags: course ? [course.name] : [],
-    dueDate: dueDate.value || null,
+function saveTaskTitle(task: Task): void {
+  try {
+    taskStore.updateTask(task.id, { title: editedTaskTitle.value })
+    editingTaskId.value = null
+    taskError.value = ''
+  } catch (error) {
+    taskError.value = error instanceof Error ? error.message : 'Não foi possível editar a tarefa.'
+  }
+}
+
+function updateTaskDate(task: Task, event: Event): void {
+  const input = event.currentTarget
+  if (!(input instanceof HTMLInputElement)) return
+  taskStore.updateTask(task.id, { dueDate: input.value || null })
+}
+
+function updateTaskPriority(task: Task, event: Event): void {
+  const input = event.currentTarget
+  if (!(input instanceof HTMLSelectElement)) return
+  const priority = input.value
+  taskStore.updateTask(task.id, {
+    priority: priority === 'low' || priority === 'medium' || priority === 'high' ? priority : null,
   })
+}
 
-  title.value = ''
-  dueDate.value = ''
-  formError.value = ''
-  isFormOpen.value = false
+function taskCourseLabel(task: Task): string {
+  return settings.courses.find((course) => course.id === task.courseId)?.name ?? task.tags.join(', ')
 }
 
 function formatDueDate(date: string): string {
   return new Date(`${date}T00:00:00`).toLocaleDateString('pt-PT', {
     day: 'numeric',
     month: 'short',
-    year: 'numeric',
   })
 }
 
 function isOverdue(task: Task): boolean {
-  if (task.completed || !task.dueDate) return false
-  const today = new Date()
-  const todayString = [
-    today.getFullYear(),
-    String(today.getMonth() + 1).padStart(2, '0'),
-    String(today.getDate()).padStart(2, '0'),
-  ].join('-')
-  return task.dueDate < todayString
-}
-
-function courseLabel(task: Task): string {
-  return (
-    settings.courses.find((course) => course.id === task.courseId)?.name ?? task.tags.join(', ')
-  )
+  return !task.completed && Boolean(task.dueDate && task.dueDate < today.value)
 }
 
 function courseGradeSummary(course: Course): string {
   const summary = getCourseGradeSummary(course)
   const guaranteed = `${summary.guaranteed.toFixed(1)}/20 garantidos`
   if (!summary.nextAssessment) return `${guaranteed} · sem avaliações pendentes`
-  if (summary.requiredOnNext === null) {
-    return `${guaranteed} · define a ponderação de ${summary.nextAssessment.name}`
-  }
-  if (summary.requiredOnNext > 20) {
-    return `${guaranteed} · ${summary.nextAssessment.name}: mais de 20/20 para atingir 10`
-  }
+  if (summary.requiredOnNext === null) return `${guaranteed} · define a ponderação de ${summary.nextAssessment.name}`
+  if (summary.requiredOnNext > 20) return `${guaranteed} · ${summary.nextAssessment.name}: mais de 20/20 para atingir 10`
   return `${guaranteed} · ${summary.nextAssessment.name}: ${summary.requiredOnNext.toFixed(1)}/20 para atingir 10`
 }
 </script>
 
 <template>
-  <section class="space-y-6">
-    <header class="flex items-end justify-between">
+  <section class="min-w-0 space-y-6">
+    <header class="flex flex-wrap items-end justify-between gap-3">
       <div>
         <p class="text-sm font-medium text-zinc-500">Universidade e dia a dia</p>
         <h1 class="mt-1 text-3xl font-semibold tracking-tight">Tarefas</h1>
       </div>
       <button
         type="button"
-        aria-label="Adicionar tarefa"
-        class="flex h-11 w-11 items-center justify-center rounded-full bg-lime-300 text-zinc-950"
-        @click="isFormOpen = !isFormOpen"
+        class="inline-flex items-center gap-2 rounded-xl bg-lime-300 px-4 py-3 text-sm font-semibold text-zinc-950"
+        @click="newCategoryOpen = !newCategoryOpen"
       >
-        <Plus :size="20" />
+        <Plus :size="17" /> Nova categoria
       </button>
     </header>
 
     <form
-      v-if="isFormOpen"
-      class="space-y-4 rounded-2xl border border-zinc-800 bg-zinc-900 p-4"
-      @submit.prevent="addTask"
+      v-if="newCategoryOpen"
+      class="grid min-w-0 gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4 sm:grid-cols-[1fr_auto_auto]"
+      @submit.prevent="createCategory"
     >
-      <h2 class="font-semibold">Nova tarefa</h2>
-      <label class="block space-y-2">
-        <span class="text-sm text-zinc-400">O que tens de fazer?</span>
-        <input
-          v-model="title"
-          type="text"
-          maxlength="120"
-          required
-          placeholder="Nome da tarefa"
-          class="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm outline-none transition placeholder:text-zinc-600 focus:border-lime-300"
-        />
+      <input
+        v-model="categoryName"
+        type="text"
+        maxlength="40"
+        required
+        aria-label="Nome da categoria"
+        placeholder="Nome da categoria"
+        class="min-w-0 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm outline-none focus:border-lime-300"
+      />
+      <label class="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-400">
+        Cor <input v-model="categoryColor" type="color" aria-label="Cor da categoria" class="h-8 w-10 cursor-pointer bg-transparent" />
       </label>
-      <label class="block space-y-2">
-        <span class="text-sm text-zinc-400">Semestre</span>
-        <select
-          v-model="formSemester"
-          class="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm outline-none focus:border-lime-300"
-        >
-          <option v-for="semester in semesters" :key="semester" :value="semester">
-            {{ semester }}
-          </option>
-        </select>
-      </label>
-      <label class="block space-y-2">
-        <span class="text-sm text-zinc-400">Categoria</span>
-        <select
-          v-model="category"
-          class="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm outline-none focus:border-lime-300"
-        >
-          <option value="Uni">Uni</option>
-          <option value="Geral">Geral</option>
-        </select>
-      </label>
-      <label v-if="category === 'Uni' && formCourses.length" class="block space-y-2">
-        <span class="text-sm text-zinc-400">Cadeira</span>
-        <select
-          v-model="formCourseId"
-          class="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm outline-none focus:border-lime-300"
-        >
-          <option v-for="course in formCourses" :key="course.id" :value="course.id">
-            {{ course.name }}
-          </option>
-        </select>
-      </label>
-      <p v-else-if="category === 'Uni'" class="text-sm text-zinc-500">
-        Ainda não há cadeiras neste semestre.
-        <RouterLink to="/settings" class="text-lime-300">Gerir cadeiras nas definições</RouterLink>.
-      </p>
-      <label class="block space-y-2">
-        <span class="text-sm text-zinc-400">Data limite (opcional)</span>
-        <input
-          v-model="dueDate"
-          type="date"
-          class="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm text-zinc-200 outline-none focus:border-lime-300"
-        />
-      </label>
-      <p v-if="formError" aria-live="polite" class="text-sm text-red-300">{{ formError }}</p>
-      <div class="flex gap-2">
-        <button
-          type="button"
-          class="flex-1 rounded-xl border border-zinc-700 px-4 py-3 text-sm font-medium text-zinc-300"
-          @click="isFormOpen = false"
-        >
-          Cancelar
-        </button>
-        <button
-          type="submit"
-          class="flex-1 rounded-xl bg-lime-300 px-4 py-3 text-sm font-semibold text-zinc-950"
-        >
-          Guardar tarefa
-        </button>
-      </div>
+      <button type="submit" class="rounded-xl bg-lime-300 px-4 py-3 text-sm font-semibold text-zinc-950">
+        Criar
+      </button>
     </form>
+
+    <p v-if="categoryError" role="alert" class="text-sm text-red-300">{{ categoryError }}</p>
+    <p v-if="taskError" role="alert" class="text-sm text-red-300">{{ taskError }}</p>
 
     <div class="grid grid-cols-2 gap-3">
       <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
@@ -252,9 +238,7 @@ function courseGradeSummary(course: Course): string {
       </div>
       <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
         <p class="text-sm text-zinc-500">Tarefas da cadeira</p>
-        <p class="mt-2 text-sm font-medium">
-          {{ currentCourses.length }} {{ currentCourses.length === 1 ? 'cadeira' : 'cadeiras' }}
-        </p>
+        <p class="mt-2 text-sm font-medium">{{ currentCourses.length }} {{ currentCourses.length === 1 ? 'cadeira' : 'cadeiras' }}</p>
       </div>
     </div>
 
@@ -266,47 +250,42 @@ function courseGradeSummary(course: Course): string {
       >
         <h2 class="text-sm font-semibold">{{ course.name }}</h2>
         <p class="mt-1 text-xs text-zinc-400">{{ courseGradeSummary(course) }}</p>
-        <p class="mt-1 text-[11px] text-zinc-600">
-          Nota ponderada com as avaliações registadas; configura os elementos nas Definições.
-        </p>
       </article>
     </section>
 
-    <section aria-labelledby="semester-filter-title" class="space-y-3">
-      <h2 id="semester-filter-title" class="text-sm font-semibold text-zinc-400">Semestre</h2>
+    <section aria-label="Filtrar tarefas" class="space-y-3">
       <div class="grid grid-cols-2 gap-2 rounded-2xl border border-zinc-800 bg-zinc-900 p-1.5">
         <button
           v-for="semester in semesters"
           :key="semester"
           type="button"
           :aria-pressed="selectedSemester === semester"
-          class="rounded-xl px-3 py-2.5 text-sm font-medium transition"
-          :class="
-            selectedSemester === semester
-              ? 'bg-lime-300 text-zinc-950'
-              : 'text-zinc-400 hover:text-white'
-          "
+          class="rounded-xl px-3 py-2.5 text-sm font-medium"
+          :class="selectedSemester === semester ? 'bg-lime-300 text-zinc-950' : 'text-zinc-400'"
           @click="selectedSemester = semester"
         >
           {{ semester }}
         </button>
       </div>
-    </section>
-
-    <section aria-labelledby="course-filter-title" class="space-y-3">
-      <h2 id="course-filter-title" class="text-sm font-semibold text-zinc-400">
-        Filtrar por cadeira
-      </h2>
       <div class="flex flex-wrap gap-2">
+        <button
+          v-for="filter in filters"
+          :key="filter"
+          type="button"
+          :aria-pressed="taskFilter === filter"
+          class="rounded-full border px-3 py-2 text-xs font-medium"
+          :class="taskFilter === filter ? 'border-lime-300 bg-lime-300 text-zinc-950' : 'border-zinc-800 bg-zinc-900 text-zinc-400'"
+          @click="taskFilter = filter"
+        >
+          {{ filter }}
+        </button>
+      </div>
+      <div v-if="currentCourses.length" class="flex flex-wrap gap-2">
         <button
           type="button"
           :aria-pressed="selectedCourseFilter === 'all'"
-          class="rounded-full border px-3 py-2 text-xs font-medium transition"
-          :class="
-            selectedCourseFilter === 'all'
-              ? 'border-lime-300 bg-lime-300 text-zinc-950'
-              : 'border-zinc-800 bg-zinc-900 text-zinc-400'
-          "
+          class="rounded-full border px-3 py-2 text-xs"
+          :class="selectedCourseFilter === 'all' ? 'border-zinc-500 bg-zinc-800 text-white' : 'border-zinc-800 text-zinc-400'"
           @click="selectedCourseFilter = 'all'"
         >
           Todas as cadeiras
@@ -316,118 +295,111 @@ function courseGradeSummary(course: Course): string {
           :key="course.id"
           type="button"
           :aria-pressed="selectedCourseFilter === course.id"
-          class="rounded-full border px-3 py-2 text-xs font-medium transition"
-          :class="
-            selectedCourseFilter === course.id
-              ? 'border-lime-300 bg-lime-300 text-zinc-950'
-              : 'border-zinc-800 bg-zinc-900 text-zinc-400'
-          "
+          class="rounded-full border px-3 py-2 text-xs"
+          :class="selectedCourseFilter === course.id ? 'border-zinc-500 bg-zinc-800 text-white' : 'border-zinc-800 text-zinc-400'"
           @click="selectedCourseFilter = course.id"
         >
           {{ course.name }}
         </button>
       </div>
-      <div
-        v-if="selectedFilterCourse"
-        class="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3"
+    </section>
+
+    <section aria-label="Tarefas por categoria" class="grid min-w-0 gap-4 lg:grid-cols-2">
+      <article
+        v-for="category in visibleCategories"
+        :key="category.id"
+        class="min-w-0 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900"
       >
-        <p class="text-xs text-zinc-500">Método de avaliação ativo</p>
-        <p class="mt-1 text-sm font-medium text-zinc-200">
-          {{ selectedFilterCourse.evaluationMethod || 'Por definir' }}
-        </p>
-      </div>
-    </section>
-
-    <section aria-labelledby="category-filter-title" class="space-y-3">
-      <h2 id="category-filter-title" class="text-sm font-semibold text-zinc-400">Categoria</h2>
-      <div class="flex gap-2">
-        <button
-          v-for="filter in categoryFilters"
-          :key="filter"
-          type="button"
-          :aria-pressed="categoryFilter === filter"
-          class="rounded-full border px-4 py-2 text-xs font-medium transition"
-          :class="
-            categoryFilter === filter
-              ? 'border-zinc-500 bg-zinc-800 text-white'
-              : 'border-zinc-800 text-zinc-500'
-          "
-          @click="categoryFilter = filter"
-        >
-          {{ filter }}
-        </button>
-      </div>
-    </section>
-
-    <section aria-labelledby="tasks-list-title">
-      <div class="mb-3 flex items-center justify-between">
-        <h2 id="tasks-list-title" class="text-lg font-semibold">{{ selectedSemester }}</h2>
-        <span class="rounded-full bg-zinc-900 px-2.5 py-1 text-xs text-zinc-400">
-          {{ visibleTasks.length }} {{ visibleTasks.length === 1 ? 'tarefa' : 'tarefas' }}
-        </span>
-      </div>
-      <ul v-if="visibleTasks.length" class="space-y-2">
-        <li
-          v-for="task in visibleTasks"
-          :key="task.id"
-          class="flex items-start gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4"
-          :class="task.completed ? 'opacity-60' : ''"
-        >
-          <button
-            type="button"
-            :aria-label="task.completed ? `Reabrir ${task.title}` : `Concluir ${task.title}`"
-            :aria-pressed="task.completed"
-            class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-zinc-600 transition"
-            :class="
-              task.completed
-                ? 'border-lime-300 bg-lime-300 text-zinc-950'
-                : 'text-transparent hover:border-lime-300 hover:text-lime-300'
-            "
-            @click="taskStore.toggleTask(task.id)"
-          >
-            <Check :size="13" />
-          </button>
-          <div class="min-w-0 flex-1">
-            <p class="text-sm font-medium" :class="task.completed ? 'line-through' : ''">
-              {{ task.title }}
-            </p>
-            <div class="mt-2 flex flex-wrap gap-2">
-              <span class="rounded-full bg-zinc-800 px-2 py-1 text-xs text-zinc-300">
-                {{ task.category }}
-              </span>
-              <span
-                v-if="task.category === 'Uni' && courseLabel(task)"
-                class="rounded-full bg-zinc-800 px-2 py-1 text-xs text-zinc-300"
-              >
-                {{ courseLabel(task) }}
-              </span>
-              <span
-                v-if="task.dueDate"
-                class="flex items-center gap-1 text-xs"
-                :class="isOverdue(task) ? 'text-red-300' : 'text-zinc-500'"
-              >
-                <CalendarDays :size="13" />
-                {{ formatDueDate(task.dueDate) }}
-                <span v-if="isOverdue(task)">· Em atraso</span>
-              </span>
-              <span v-else class="text-xs text-zinc-600">Sem data limite</span>
+        <div class="flex min-w-0 items-start justify-between gap-3 border-b border-zinc-800 p-4">
+          <div class="flex min-w-0 items-center gap-3">
+            <span class="h-3 w-3 shrink-0 rounded-full" :style="{ backgroundColor: category.color }" />
+            <div v-if="editingCategoryId === category.id" class="flex min-w-0 flex-wrap items-center gap-2">
+              <input v-model="editedCategoryName" maxlength="40" aria-label="Nome da categoria" class="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm" />
+              <input v-model="editedCategoryColor" type="color" aria-label="Cor da categoria" class="h-8 w-10 bg-transparent" />
+              <button type="button" class="text-xs text-lime-300" @click="saveCategoryEdit(category)">Guardar</button>
+              <button type="button" aria-label="Cancelar edição" class="text-zinc-500" @click="editingCategoryId = null"><X :size="16" /></button>
             </div>
+            <h2 v-else class="truncate text-base font-semibold">{{ category.name }}</h2>
           </div>
-          <button
-            type="button"
-            :aria-label="`Eliminar ${task.title}`"
-            class="text-zinc-600 transition hover:text-red-300"
-            @click="taskStore.removeTask(task.id)"
-          >
-            <Trash2 :size="17" />
+          <div class="flex shrink-0 items-center gap-2">
+            <span class="text-xs text-zinc-500">{{ pendingInCategory(category.id) }} pend. · {{ completedInCategory(category.id) }} concl.</span>
+            <button type="button" :aria-label="`Editar categoria ${category.name}`" class="text-zinc-500 hover:text-white" @click="startCategoryEdit(category)"><Pencil :size="15" /></button>
+            <button type="button" :aria-label="`Apagar categoria ${category.name}`" class="text-zinc-500 hover:text-red-300" @click="deleteCategory(category)"><Trash2 :size="15" /></button>
+          </div>
+        </div>
+
+        <form class="flex gap-2 p-3" @submit.prevent="addTask(category)">
+          <input
+            v-model="quickTaskTitles[category.id]"
+            type="text"
+            maxlength="120"
+            :aria-label="`Adicionar tarefa em ${category.name}`"
+            :placeholder="`+ Adicionar tarefa em ${category.name}`"
+            class="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm outline-none placeholder:text-zinc-600 focus:border-lime-300"
+          />
+          <button type="submit" :aria-label="`Adicionar tarefa em ${category.name}`" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-zinc-800 text-lime-300">
+            <Plus :size="18" />
           </button>
-        </li>
-      </ul>
-      <p
-        v-else
-        class="rounded-2xl border border-dashed border-zinc-800 px-4 py-5 text-sm text-zinc-500"
-      >
-        Não há tarefas para estes filtros.
+        </form>
+
+        <ul v-if="tasksForCategory(category.id).length" class="space-y-2 px-3 pb-3">
+          <li
+            v-for="task in tasksForCategory(category.id)"
+            :key="task.id"
+            class="flex min-w-0 items-start gap-2 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3"
+            :class="task.completed ? 'opacity-60' : ''"
+          >
+            <button
+              type="button"
+              :aria-label="task.completed ? `Reabrir ${task.title}` : `Concluir ${task.title}`"
+              :aria-pressed="task.completed"
+              class="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-zinc-600"
+              :class="task.completed ? 'border-lime-300 bg-lime-300 text-zinc-950' : 'text-transparent'"
+              @click="taskStore.toggleTask(task.id)"
+            >
+              <Check :size="13" />
+            </button>
+            <div class="min-w-0 flex-1 space-y-2">
+              <form v-if="editingTaskId === task.id" class="flex gap-1" @submit.prevent="saveTaskTitle(task)">
+                <input v-model="editedTaskTitle" maxlength="120" aria-label="Editar tarefa" class="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm" />
+                <button type="submit" class="text-xs text-lime-300">Guardar</button>
+              </form>
+              <p v-else class="break-words text-sm font-medium" :class="task.completed ? 'line-through' : ''">{{ task.title }}</p>
+              <p v-if="taskCourseLabel(task)" class="truncate text-xs text-zinc-500">{{ taskCourseLabel(task) }}</p>
+              <div class="flex min-w-0 flex-wrap items-center gap-2">
+                <label class="flex items-center gap-1 text-xs text-zinc-500">
+                  <CalendarDays :size="13" />
+                  <input :value="task.dueDate ?? ''" type="date" aria-label="Data limite" class="max-w-36 min-w-0 bg-transparent text-xs" :class="isOverdue(task) ? 'text-red-300' : 'text-zinc-400'" @change="updateTaskDate(task, $event)" />
+                </label>
+                <select :value="task.priority ?? ''" aria-label="Prioridade" class="max-w-28 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-400" @change="updateTaskPriority(task, $event)">
+                  <option value="">Sem prioridade</option>
+                  <option value="low">Baixa</option>
+                  <option value="medium">Média</option>
+                  <option value="high">Alta</option>
+                </select>
+                <span v-if="task.dueDate" class="text-xs text-zinc-500">
+                  {{ formatDueDate(task.dueDate) }}<span v-if="isOverdue(task)" class="text-red-300"> · Atrasada</span>
+                </span>
+              </div>
+            </div>
+            <button
+              v-if="editingTaskId !== task.id"
+              type="button"
+              :aria-label="`Editar ${task.title}`"
+              class="shrink-0 text-zinc-600 hover:text-white"
+              @click="editingTaskId = task.id; editedTaskTitle = task.title"
+            >
+              <Pencil :size="15" />
+            </button>
+            <button type="button" :aria-label="`Eliminar ${task.title}`" class="shrink-0 text-zinc-600 hover:text-red-300" @click="taskStore.removeTask(task.id)">
+              <Trash2 :size="15" />
+            </button>
+          </li>
+        </ul>
+        <p v-else class="px-4 pb-4 text-sm text-zinc-600">Sem tarefas para este filtro.</p>
+      </article>
+      <p v-if="!visibleCategories.length" class="rounded-2xl border border-dashed border-zinc-800 p-5 text-sm text-zinc-500">
+        Cria uma categoria para começar a organizar as tarefas.
       </p>
     </section>
   </section>

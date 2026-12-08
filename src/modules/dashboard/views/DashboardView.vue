@@ -245,14 +245,15 @@ const urgentTasks = computed(() =>
   taskStore.tasks
     .filter((task) => task.semester === activeSemester.value && !task.completed)
     .sort((a, b) => (a.dueDate ?? '9999-12-31').localeCompare(b.dueDate ?? '9999-12-31'))
-    .slice(0, 3),
+    .slice(0, 5),
 )
 
+function taskCategory(task: Task) {
+  return taskStore.categories.find((category) => category.id === task.categoryId)
+}
+
 function courseLabel(task: Task): string {
-  const course = settings.courses.find((item) => item.id === task.courseId)
-  return (
-    course?.name ?? (task.category === 'Geral' ? 'Geral' : task.tags.join(', ') || 'Universidade')
-  )
+  return settings.courses.find((item) => item.id === task.courseId)?.name ?? task.tags.join(', ')
 }
 
 function formatTaskDate(date: string | null): string {
@@ -934,7 +935,7 @@ function completeTask(id: string, event: Event): void {
           </span>
           <div>
             <p class="text-sm font-semibold">Tarefas</p>
-            <p class="text-xs text-zinc-500">Uni & Geral · {{ activeSemester }}</p>
+            <p class="text-xs text-zinc-500">{{ activeSemester }} · tarefas relevantes</p>
           </div>
         </div>
         <ArrowUpRight :size="18" class="text-zinc-500" />
@@ -956,7 +957,20 @@ function completeTask(id: string, event: Event): void {
           </button>
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm font-medium">{{ task.title }}</p>
-            <p class="mt-0.5 truncate text-xs text-zinc-500">{{ courseLabel(task) }}</p>
+            <div class="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+              <span
+                class="max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-medium"
+                :style="{
+                  color: taskCategory(task)?.color ?? '#a1a1aa',
+                  backgroundColor: `${taskCategory(task)?.color ?? '#a1a1aa'}20`,
+                }"
+              >
+                {{ taskCategory(task)?.name ?? 'Tarefas' }}
+              </span>
+              <span v-if="courseLabel(task)" class="min-w-0 truncate text-[11px] text-zinc-500">
+                {{ courseLabel(task) }}
+              </span>
+            </div>
           </div>
           <span class="shrink-0 text-xs text-zinc-400">{{ formatTaskDate(task.dueDate) }}</span>
         </div>
