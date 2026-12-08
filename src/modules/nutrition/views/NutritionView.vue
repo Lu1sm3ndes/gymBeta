@@ -29,6 +29,13 @@ interface MealSuggestion {
   items: ApiMealItem[]
 }
 
+interface FrequentMeal {
+  id: string
+  title: string
+  count: number
+  items: ApiMealItem[]
+}
+
 const nutrition = useNutritionStore()
 const settings = useSettingsStore()
 const today = new Date()
@@ -101,6 +108,81 @@ const mealEntries = computed(() => {
       }
     })
     .filter((group) => group.entries.length > 0)
+})
+const frequentMeals = computed<FrequentMeal[]>(() => {
+  const cutoff = new Date(today)
+  cutoff.setDate(cutoff.getDate() - 29)
+  const cutoffDate = localDate(cutoff)
+  const byDayAndMeal = new Map<string, FoodEntry[]>()
+  for (const entry of nutrition.entries) {
+    if (entry.date < cutoffDate) continue
+    const key = `${entry.date}:${entry.meal}`
+    byDayAndMeal.set(key, [...(byDayAndMeal.get(key) ?? []), entry])
+  }
+
+  const combinations = new Map<
+    string,
+    { count: number; latest: number; items: ApiMealItem[]; title: string }
+  >()
+  for (const entries of byDayAndMeal.values()) {
+    const items = entries.map((entry) => ({
+      name: entry.foodName,
+      grams: entry.grams,
+      calories: entry.calories,
+      protein: entry.protein,
+      carbs: entry.carbs,
+      fat: entry.fat,
+    }))
+    const names = [...new Set(items.map((item) => item.name))]
+    const key = names
+      .map((name) => name.toLocaleLowerCase('pt-PT'))
+      .sort()
+      .join('|')
+    if (!key) continue
+    const existing = combinations.get(key)
+    if (existing) {
+      existing.count += 1
+      const latest = Math.max(...entries.map((entry) => entry.createdAt))
+      if (latest > existing.latest) {
+        existing.latest = latest
+        existing.items = items
+      }
+    } else {
+      combinations.set(key, {
+        count: 1,
+        latest: Math.max(...entries.map((entry) => entry.createdAt)),
+        items,
+        title: names.slice(0, 3).join(' + '),
+      })
+    }
+  }
+
+  const frequent = [...combinations.entries()]
+    .map(([id, meal]) => ({ id, ...meal }))
+    .sort((a, b) => b.count - a.count || b.latest - a.latest)
+    .map(({ id, title, count, items }) => ({ id, title, count, items }))
+  const favorites = nutrition.favorites.map((food) => ({
+    id: `favorite:${food.id}`,
+    title: food.name,
+    count: 0,
+    items: [
+      {
+        name: food.name,
+        grams: 100,
+        calories: food.calories,
+        protein: food.protein,
+        carbs: food.carbs,
+        fat: food.fat,
+      },
+    ],
+  }))
+  const merged = [...favorites, ...frequent].filter(
+    (meal, index, list) =>
+      list.findIndex(
+        (item) => item.title.toLocaleLowerCase('pt-PT') === meal.title.toLocaleLowerCase('pt-PT'),
+      ) === index,
+  )
+  return merged.slice(0, 6)
 })
 const dateLabel = computed(() => {
   if (selectedDate.value === localDate(today)) return 'Hoje'
@@ -367,6 +449,21 @@ function deleteEntry(entry: FoodEntry): void {
   nutrition.removeEntry(entry.id)
   notice.value = `${entry.foodName} removido do diário.`
 }
+
+function addFrequentMeal(meal: FrequentMeal): void {
+  try {
+    selectedDate.value = localDate(new Date())
+    nutrition.addMealEntries({
+      date: selectedDate.value,
+      meal: selectedMeal.value,
+      items: meal.items,
+    })
+    notice.value = `${meal.title} adicionado a ${selectedMeal.value}.`
+  } catch (error) {
+    mealParseError.value =
+      error instanceof Error ? error.message : 'Não foi possível registar a refeição frequente.'
+  }
+}
 </script>
 
 <template>
@@ -470,6 +567,27 @@ function deleteEntry(entry: FoodEntry): void {
         </button>
       </div>
 
+      <div v-if="frequentMeals.length" class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold text-zinc-200">Frequentes</h3>
+          <span class="text-xs text-zinc-500">toque para adicionar a {{ selectedMeal }}</span>
+        </div>
+        <div class="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3">
+          <button
+            v-for="meal in frequentMeals"
+            :key="meal.id"
+            type="button"
+            class="min-w-0 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-left transition hover:border-lime-300/60"
+            @click="addFrequentMeal(meal)"
+          >
+            <span class="block truncate text-xs font-semibold text-zinc-200">{{ meal.title }}</span>
+            <span class="mt-1 block text-[11px] text-zinc-500">
+              {{ meal.count ? `${meal.count} registos` : 'Favorito · 100 g' }}
+            </span>
+          </button>
+        </div>
+      </div>
+
       <label for="meal-description" class="sr-only">Descrição da refeição</label>
       <textarea
         id="meal-description"
@@ -509,9 +627,15 @@ function deleteEntry(entry: FoodEntry): void {
         >
           <div class="flex min-w-0 items-start justify-between gap-3">
             <div class="min-w-0">
-              <h4 class="break-words text-sm font-semibold text-zinc-100">{{ suggestion.title }}</h4>
+              <h4 class="break-words text-sm font-semibold text-zinc-100">
+                {{ suggestion.title }}
+              </h4>
               <ul class="mt-2 space-y-1 text-xs leading-5 text-zinc-400">
-                <li v-for="item in suggestion.items" :key="`${item.name}-${item.grams}`" class="break-words">
+                <li
+                  v-for="item in suggestion.items"
+                  :key="`${item.name}-${item.grams}`"
+                  class="break-words"
+                >
                   {{ item.name }} · {{ formatMacro(item.grams) }} g
                 </li>
               </ul>

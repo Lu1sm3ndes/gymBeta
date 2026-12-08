@@ -5,10 +5,7 @@ import {
   ProfileServiceUnavailableError,
 } from './profileManagement.ts'
 import type { ProfileManagementStore } from './profileManagement.ts'
-import {
-  hashAccessCode,
-  PROFILE_EMAIL_DOMAIN,
-} from './profileSecurity.ts'
+import { hashAccessCode, PROFILE_EMAIL_DOMAIN } from './profileSecurity.ts'
 
 function createProfileStore(): ProfileManagementStore {
   const supabaseUrl = process.env.SUPABASE_URL?.trim() || process.env.VITE_SUPABASE_URL?.trim()
@@ -93,11 +90,13 @@ function createProfileStore(): ProfileManagementStore {
       if (!data.user) throw new Error('Supabase Auth did not return the created user.')
 
       const { error: profileError } = await supabase.from('profiles').insert({
+        slug,
         profile_slug: slug,
         display_name: name,
         role: 'user',
         access_code: hashAccessCode(password),
         daily_goals: dailyGoals,
+        target_kcal: dailyGoals.calories,
         notes: '',
         auth_user_id: data.user.id,
       })
@@ -120,7 +119,9 @@ function createProfileStore(): ProfileManagementStore {
     },
 
     async changePassword(slug, userId, password) {
-      const { error: passwordError } = await supabase.auth.admin.updateUserById(userId, { password })
+      const { error: passwordError } = await supabase.auth.admin.updateUserById(userId, {
+        password,
+      })
       if (passwordError) throw passwordError
 
       const { error: profileError } = await supabase

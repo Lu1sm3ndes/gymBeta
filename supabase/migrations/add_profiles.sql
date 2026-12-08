@@ -1,6 +1,7 @@
 -- Add profile ownership while retaining the existing sync RPC and app-state
 -- payload format. All rows created before profiles existed belong to luis.
 create table if not exists public.profiles (
+  slug text not null,
   profile_slug text primary key
     check (profile_slug ~ '^[a-z0-9][a-z0-9-]{2,63}$'),
   display_name text not null,
@@ -14,12 +15,28 @@ create table if not exists public.profiles (
 );
 
 alter table public.profiles
+  add column if not exists slug text not null default 'luis',
+  add column if not exists profile_slug text,
   add column if not exists display_name text,
   add column if not exists access_code text,
   add column if not exists role text not null default 'user',
   add column if not exists daily_goals jsonb not null
     default '{"calories":2000,"protein":150,"carbs":200,"fat":65}'::jsonb,
-  add column if not exists notes text not null default '';
+  add column if not exists notes text not null default '',
+  add column if not exists auth_user_id uuid unique
+    references auth.users (id) on delete cascade,
+  add column if not exists created_at timestamptz not null default now();
+
+alter table public.profiles
+  alter column access_code drop not null;
+
+update public.profiles
+set profile_slug = slug
+where profile_slug is null
+  and slug ~ '^[a-z0-9][a-z0-9-]{2,63}$';
+
+create unique index if not exists profiles_profile_slug_unique
+  on public.profiles (profile_slug);
 
 update public.profiles
 set display_name = initcap(replace(profile_slug, '-', ' '))
@@ -41,8 +58,9 @@ grant select, insert, update, delete on table public.profiles to service_role;
 -- Keep the existing luis account connected if its synthetic Auth identity was
 -- already provisioned. The profile row remains available for later provisioning
 -- if it was not.
-insert into public.profiles (profile_slug, display_name, auth_user_id)
+insert into public.profiles (slug, profile_slug, display_name, auth_user_id)
 select
+  'luis',
   'luis',
   'Luis',
   (
@@ -52,7 +70,8 @@ select
     limit 1
   )
 on conflict (profile_slug) do update
-set display_name = coalesce(nullif(btrim(public.profiles.display_name), ''), excluded.display_name),
+set slug = excluded.slug,
+    display_name = coalesce(nullif(btrim(public.profiles.display_name), ''), excluded.display_name),
     auth_user_id = coalesce(public.profiles.auth_user_id, excluded.auth_user_id);
 
 update public.profiles

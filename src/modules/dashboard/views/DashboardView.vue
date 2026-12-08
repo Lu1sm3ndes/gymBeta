@@ -39,6 +39,11 @@ interface CoachAnalysis {
   nutritionAdvice: string
   workoutAdvice: string
   priorityAction: string
+  calorieAdjustment?: {
+    direction: 'increase' | 'decrease'
+    amount: 100
+    rationale: string
+  } | null
 }
 
 function isCoachAnalysis(value: unknown): value is CoachAnalysis {
@@ -47,7 +52,14 @@ function isCoachAnalysis(value: unknown): value is CoachAnalysis {
     typeof value.weeklySummary === 'string' &&
     typeof value.nutritionAdvice === 'string' &&
     typeof value.workoutAdvice === 'string' &&
-    typeof value.priorityAction === 'string'
+    typeof value.priorityAction === 'string' &&
+    (value.calorieAdjustment === undefined ||
+      value.calorieAdjustment === null ||
+      (isRecord(value.calorieAdjustment) &&
+        (value.calorieAdjustment.direction === 'increase' ||
+          value.calorieAdjustment.direction === 'decrease') &&
+        value.calorieAdjustment.amount === 100 &&
+        typeof value.calorieAdjustment.rationale === 'string'))
   )
 }
 
@@ -124,6 +136,68 @@ function sumMacros(entries: typeof nutrition.entries): MacroTotals {
 }
 
 const todayTotals = computed(() => sumMacros(todayEntries.value))
+function localDate(date: Date = new Date()): string {
+  const offset = date.getTimezoneOffset() * 60_000
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10)
+}
+
+const todayDate = computed(() => localDate())
+const todayHabitCheckin = computed(
+  () =>
+    progress.habits.find((habit) => habit.date === todayDate.value) ?? {
+      date: todayDate.value,
+      creatine: false,
+      cardio: false,
+    },
+)
+const todayWeighIn = computed(
+  () => progress.weighIns.filter((weighIn) => weighIn.date === todayDate.value).pop() ?? null,
+)
+const weighInInput = ref(todayWeighIn.value ? String(todayWeighIn.value.weight) : '')
+const weighInError = ref('')
+const weighInNotice = ref('')
+const isSavingWeight = ref(false)
+watch(todayWeighIn, (weighIn) => {
+  weighInInput.value = weighIn ? String(weighIn.weight) : ''
+})
+
+const weightTrend = computed(() => {
+  function averageBetween(startOffset: number): { average: number | null; days: number } {
+    const readingsByDate = new Map<string, number[]>()
+    for (let offset = startOffset; offset < startOffset + 7; offset += 1) {
+      const date = new Date()
+      date.setDate(date.getDate() - offset)
+      readingsByDate.set(localDate(date), [])
+    }
+    for (const weighIn of progress.weighIns) {
+      const readings = readingsByDate.get(weighIn.date)
+      if (readings) readings.push(weighIn.weight)
+    }
+    const dailyReadings = [...readingsByDate.values()].flatMap((readings) => {
+      const lastReading = readings[readings.length - 1]
+      return lastReading === undefined ? [] : [lastReading]
+    })
+    return {
+      average: dailyReadings.length
+        ? dailyReadings.reduce((sum, weight) => sum + weight, 0) / dailyReadings.length
+        : null,
+      days: dailyReadings.length,
+    }
+  }
+
+  const current = averageBetween(0)
+  const previous = averageBetween(7)
+  return {
+    currentAverage: current.average,
+    currentDays: current.days,
+    previousAverage: previous.average,
+    previousDays: previous.days,
+    weeklyChange:
+      current.average !== null && previous.average !== null
+        ? current.average - previous.average
+        : null,
+  }
+})
 const weeklyAverages = computed(() => {
   const totals = Array.from({ length: 7 }, () => ({
     calories: 0,
@@ -149,12 +223,8 @@ const weeklyAverages = computed(() => {
     trackedDays,
   }
 })
-const caloriesToday = computed(() =>
-  todayTotals.value.calories,
-)
-const proteinToday = computed(() =>
-  todayTotals.value.protein,
-)
+const caloriesToday = computed(() => todayTotals.value.calories)
+const proteinToday = computed(() => todayTotals.value.protein)
 const calorieProgress = computed(() =>
   settings.dailyGoals.calories > 0
     ? Math.min(100, (caloriesToday.value / settings.dailyGoals.calories) * 100)
@@ -180,7 +250,9 @@ const urgentTasks = computed(() =>
 
 function courseLabel(task: Task): string {
   const course = settings.courses.find((item) => item.id === task.courseId)
-  return course?.name ?? (task.category === 'Geral' ? 'Geral' : task.tags.join(', ') || 'Universidade')
+  return (
+    course?.name ?? (task.category === 'Geral' ? 'Geral' : task.tags.join(', ') || 'Universidade')
+  )
 }
 
 function formatTaskDate(date: string | null): string {
@@ -191,14 +263,15 @@ function formatTaskDate(date: string | null): string {
   })
 }
 
-const lastCompletedSession = computed(() =>
-  [...workout.sessions]
-    .filter((session) => session.completedAt !== null)
-    .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))[0] ?? null,
+const lastCompletedSession = computed(
+  () =>
+    [...workout.sessions]
+      .filter((session) => session.completedAt !== null)
+      .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))[0] ?? null,
 )
 
-const latestWeighIn = computed(() =>
-  [...progress.weighIns].sort((a, b) => b.date.localeCompare(a.date))[0] ?? null,
+const latestWeighIn = computed(
+  () => [...progress.weighIns].sort((a, b) => b.date.localeCompare(a.date))[0] ?? null,
 )
 const currentWeight = computed(() => latestWeighIn.value?.weight ?? settings.currentWeight)
 const recentWeightHistory = computed(() =>
@@ -232,6 +305,125 @@ const weightRemaining = computed(() => {
   if (currentWeight.value === null || settings.targetWeight === null) return null
   return settings.targetWeight - currentWeight.value
 })
+
+function saveDailyWeight(): void {
+  weighInError.value = ''
+  weighInNotice.value = ''
+  const weight = Number(weighInInput.value.trim().replace(',', '.'))
+  if (!Number.isFinite(weight) || weight <= 0 || weight > 500) {
+    weighInError.value = 'Indica um peso válido entre 0 e 500 kg.'
+    return
+  }
+
+  isSavingWeight.value = true
+  try {
+    const existing = todayWeighIn.value
+    if (existing) {
+      progress.updateWeighIn(existing.id, {
+        date: todayDate.value,
+        weight,
+        bodyFat: existing.bodyFat,
+        muscleMass: existing.muscleMass,
+        note: existing.note,
+        photo: existing.photo,
+      })
+    } else {
+      progress.addWeighIn({
+        date: todayDate.value,
+        weight,
+        bodyFat: null,
+        muscleMass: null,
+        note: '',
+        photo: null,
+      })
+    }
+    weighInNotice.value = 'Peso guardado.'
+  } catch (error) {
+    weighInError.value = error instanceof Error ? error.message : 'Não foi possível guardar o peso.'
+  } finally {
+    isSavingWeight.value = false
+  }
+}
+
+const isApplyingCalorieAdjustment = ref(false)
+const calorieAdjustmentError = ref('')
+async function applyCalorieAdjustment(): Promise<void> {
+  const analysisToApply = coachAnalysis.value
+  const adjustment = analysisToApply?.analysis.calorieAdjustment
+  const slug = currentProfileSlug.value
+  const accessCode = profileSession.value?.accessCode
+  if (!adjustment || !slug || !accessCode) {
+    calorieAdjustmentError.value = 'Inicia sessão para atualizar as metas do perfil.'
+    return
+  }
+
+  const currentGoals = { ...settings.dailyGoals }
+  const calories =
+    currentGoals.calories +
+    (adjustment.direction === 'increase' ? adjustment.amount : -adjustment.amount)
+  if (currentGoals.calories <= 0 || calories <= 0) {
+    calorieAdjustmentError.value = 'As metas atuais não permitem aplicar este ajuste.'
+    return
+  }
+  const factor = calories / currentGoals.calories
+  const dailyGoals = {
+    calories,
+    protein: Math.round(currentGoals.protein * factor),
+    carbs: Math.round(currentGoals.carbs * factor),
+    fat: Math.round(currentGoals.fat * factor),
+  }
+
+  isApplyingCalorieAdjustment.value = true
+  calorieAdjustmentError.value = ''
+  try {
+    const response = await fetch('/api/update-profile-goals', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profileSlug: slug,
+        accessCode,
+        currentGoals,
+        dailyGoals,
+      }),
+    })
+    let responseBody: unknown
+    try {
+      responseBody = await response.json()
+    } catch (error) {
+      throw new Error('O servidor devolveu uma resposta inválida.', { cause: error })
+    }
+    if (!response.ok) {
+      const message =
+        isRecord(responseBody) && typeof responseBody.error === 'string'
+          ? responseBody.error
+          : 'Não foi possível atualizar as metas.'
+      throw new Error(message)
+    }
+    if (currentProfileSlug.value !== slug) return
+    settings.dailyGoals = dailyGoals
+    if (profileSession.value) profileSession.value.dailyGoals = dailyGoals
+    if (analysisToApply && coachAnalysis.value?.generatedAt === analysisToApply.generatedAt) {
+      const updatedAnalysis: StoredCoachAnalysis = {
+        ...analysisToApply,
+        analysis: { ...analysisToApply.analysis, calorieAdjustment: null },
+      }
+      const storageKey = getProfileStorageKey(COACH_STORAGE_KEY, slug)
+      if (storageKey) {
+        try {
+          window.localStorage.setItem(storageKey, JSON.stringify(updatedAnalysis))
+        } catch (error) {
+          console.error('Unable to save the applied Coach IA recommendation.', error)
+        }
+      }
+      coachAnalysis.value = updatedAnalysis
+    }
+  } catch (error) {
+    calorieAdjustmentError.value =
+      error instanceof Error ? error.message : 'Não foi possível atualizar as metas.'
+  } finally {
+    isApplyingCalorieAdjustment.value = false
+  }
+}
 
 function formatWeight(weight: number): string {
   return `${weight.toLocaleString('pt-PT', { maximumFractionDigits: 1 })} kg`
@@ -289,7 +481,12 @@ async function analyzeProgress(): Promise<void> {
           totals: todayTotals.value,
         },
         weeklyAverages: weeklyAverages.value,
+        weightTrend: weightTrend.value,
         weightHistory: recentWeightHistory.value,
+        habits: {
+          creatine: todayHabitCheckin.value.creatine,
+          cardio: todayHabitCheckin.value.cardio,
+        },
         recentWorkouts: recentWorkouts.value,
       }),
     })
@@ -324,6 +521,7 @@ async function analyzeProgress(): Promise<void> {
         nutritionAdvice: responseBody.nutritionAdvice,
         workoutAdvice: responseBody.workoutAdvice,
         priorityAction: responseBody.priorityAction,
+        calorieAdjustment: responseBody.calorieAdjustment ?? null,
       },
     }
     window.localStorage.setItem(storageKey, JSON.stringify(saved))
@@ -390,7 +588,9 @@ function completeTask(id: string, event: Event): void {
     >
       <div class="flex items-start justify-between">
         <div class="flex items-center gap-2">
-          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-400/10 text-orange-300">
+          <span
+            class="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-400/10 text-orange-300"
+          >
             <Utensils :size="18" />
           </span>
           <div>
@@ -406,17 +606,24 @@ function completeTask(id: string, event: Event): void {
           <p class="text-xs text-zinc-500">Calorias</p>
           <p class="mt-1 text-lg font-semibold tabular-nums">
             {{ Math.round(caloriesToday) }}
-            <span class="text-xs font-normal text-zinc-500">/ {{ settings.dailyGoals.calories }}</span>
+            <span class="text-xs font-normal text-zinc-500"
+              >/ {{ settings.dailyGoals.calories }}</span
+            >
           </p>
           <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-800">
-            <div class="h-full rounded-full bg-lime-300" :style="{ width: `${calorieProgress}%` }" />
+            <div
+              class="h-full rounded-full bg-lime-300"
+              :style="{ width: `${calorieProgress}%` }"
+            />
           </div>
         </div>
         <div>
           <p class="text-xs text-zinc-500">Proteína</p>
           <p class="mt-1 text-lg font-semibold tabular-nums">
             {{ Math.round(proteinToday) }} g
-            <span class="text-xs font-normal text-zinc-500">/ {{ settings.dailyGoals.protein }} g</span>
+            <span class="text-xs font-normal text-zinc-500"
+              >/ {{ settings.dailyGoals.protein }} g</span
+            >
           </p>
           <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-800">
             <div class="h-full rounded-full bg-sky-300" :style="{ width: `${proteinProgress}%` }" />
@@ -426,7 +633,11 @@ function completeTask(id: string, event: Event): void {
       <div class="mt-3 flex items-center justify-between">
         <p class="text-xs text-zinc-400">
           Faltam
-          {{ Math.max(0, Math.round(settings.dailyGoals.calories - caloriesToday)).toLocaleString('pt-PT') }}
+          {{
+            Math.max(0, Math.round(settings.dailyGoals.calories - caloriesToday)).toLocaleString(
+              'pt-PT',
+            )
+          }}
           kcal
         </p>
         <RouterLink
@@ -439,10 +650,120 @@ function completeTask(id: string, event: Event): void {
       </div>
     </article>
 
+    <article class="rounded-2xl border border-zinc-800 bg-zinc-900 p-3.5 sm:p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <Check :size="16" class="text-lime-300" />
+          <h2 class="text-sm font-semibold">Hábitos de hoje</h2>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            :aria-pressed="todayHabitCheckin.creatine"
+            class="rounded-full border px-3 py-2 text-xs font-medium transition"
+            :class="
+              todayHabitCheckin.creatine
+                ? 'border-lime-300/50 bg-lime-300/10 text-lime-200'
+                : 'border-zinc-700 text-zinc-400 hover:border-zinc-500'
+            "
+            @click="progress.toggleDailyHabit(todayDate, 'creatine')"
+          >
+            Creatina {{ todayHabitCheckin.creatine ? '✓' : 'tomada' }}
+          </button>
+          <button
+            type="button"
+            :aria-pressed="todayHabitCheckin.cardio"
+            class="rounded-full border px-3 py-2 text-xs font-medium transition"
+            :class="
+              todayHabitCheckin.cardio
+                ? 'border-lime-300/50 bg-lime-300/10 text-lime-200'
+                : 'border-zinc-700 text-zinc-400 hover:border-zinc-500'
+            "
+            @click="progress.toggleDailyHabit(todayDate, 'cardio')"
+          >
+            Cardio {{ todayHabitCheckin.cardio ? '✓' : 'concluído' }}
+          </button>
+        </div>
+      </div>
+    </article>
+
+    <article class="rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h2 class="text-sm font-semibold">Peso em jejum</h2>
+          <p class="mt-1 text-xs text-zinc-500">
+            {{ todayWeighIn ? 'Registo de hoje · editável' : 'Regista o peso de hoje' }}
+            <span v-if="currentWeight !== null"> · Último: {{ formatWeight(currentWeight) }}</span>
+          </p>
+        </div>
+        <form
+          class="flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none"
+          @submit.prevent="saveDailyWeight"
+        >
+          <label class="sr-only" for="daily-weigh-in">Peso em jejum em quilogramas</label>
+          <input
+            id="daily-weigh-in"
+            v-model="weighInInput"
+            type="number"
+            inputmode="decimal"
+            min="0.1"
+            max="500"
+            step="0.1"
+            placeholder="kg"
+            class="w-24 min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-sm tabular-nums outline-none focus:border-lime-300"
+          />
+          <button
+            type="submit"
+            :disabled="isSavingWeight"
+            class="min-h-10 shrink-0 rounded-lg bg-lime-300 px-3 py-2 text-xs font-bold text-zinc-950 disabled:opacity-50"
+          >
+            {{ isSavingWeight ? 'A guardar…' : 'Guardar' }}
+          </button>
+        </form>
+      </div>
+      <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <span class="text-zinc-400">
+          Média 7 dias:
+          <strong class="text-zinc-200">
+            {{
+              weightTrend.currentAverage === null ? '—' : formatWeight(weightTrend.currentAverage)
+            }}
+          </strong>
+          <span v-if="weightTrend.currentDays"> · {{ weightTrend.currentDays }}/7 registos</span>
+        </span>
+        <span class="text-zinc-500">
+          Variação:
+          <strong
+            :class="
+              weightTrend.weeklyChange === null
+                ? 'text-zinc-400'
+                : weightTrend.weeklyChange <= 0
+                  ? 'text-lime-200'
+                  : 'text-amber-200'
+            "
+          >
+            {{
+              weightTrend.weeklyChange === null
+                ? 'aguarda 2 semanas'
+                : `${weightTrend.weeklyChange > 0 ? '+' : ''}${weightTrend.weeklyChange.toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg/sem`
+            }}
+          </strong>
+        </span>
+      </div>
+      <p v-if="weighInError" role="alert" class="mt-2 text-xs text-rose-300">
+        {{ weighInError }}
+      </p>
+      <p v-else-if="weighInNotice" role="status" class="mt-2 text-xs text-lime-200">
+        {{ weighInNotice }}
+      </p>
+    </article>
+
     <article class="rounded-2xl border border-violet-300/20 bg-zinc-900 p-4">
       <div class="flex items-start justify-between gap-3">
         <div class="flex items-center gap-2">
-          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-300/10 text-violet-300">
+          <span
+            class="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-300/10 text-violet-300"
+          >
             <Sparkles :size="18" />
           </span>
           <div>
@@ -453,7 +774,7 @@ function completeTask(id: string, event: Event): void {
         <button
           v-if="coachAnalysis"
           type="button"
-          :disabled="isAnalyzing"
+          :disabled="isAnalyzing || isApplyingCalorieAdjustment"
           class="flex shrink-0 items-center gap-2 rounded-xl border border-zinc-700 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-violet-300/50 hover:text-violet-200 disabled:cursor-wait disabled:opacity-50"
           @click="analyzeProgress"
         >
@@ -478,22 +799,52 @@ function completeTask(id: string, event: Event): void {
 
       <div v-if="coachAnalysis" class="mt-4 space-y-3">
         <section class="rounded-xl border border-lime-300/20 bg-lime-300/5 p-3">
-          <h3 class="text-xs font-semibold uppercase tracking-wide text-lime-300">Ação prioritária de hoje</h3>
+          <h3 class="text-xs font-semibold uppercase tracking-wide text-lime-300">
+            Ação prioritária de hoje
+          </h3>
           <p class="mt-1.5 text-sm font-medium leading-5 text-zinc-100">
             {{ coachAnalysis.analysis.priorityAction }}
           </p>
         </section>
         <section>
           <h3 class="text-xs font-semibold text-zinc-400">Balanço da semana</h3>
-          <p class="mt-1 text-sm leading-5 text-zinc-300">{{ coachAnalysis.analysis.weeklySummary }}</p>
+          <p class="mt-1 text-sm leading-5 text-zinc-300">
+            {{ coachAnalysis.analysis.weeklySummary }}
+          </p>
         </section>
         <section>
           <h3 class="text-xs font-semibold text-zinc-400">Plano para fechar a comida hoje</h3>
-          <p class="mt-1 text-sm leading-5 text-zinc-300">{{ coachAnalysis.analysis.nutritionAdvice }}</p>
+          <p class="mt-1 text-sm leading-5 text-zinc-300">
+            {{ coachAnalysis.analysis.nutritionAdvice }}
+          </p>
+        </section>
+        <section
+          v-if="coachAnalysis.analysis.calorieAdjustment"
+          class="rounded-xl border border-amber-300/20 bg-amber-300/5 p-3"
+        >
+          <h3 class="text-xs font-semibold text-amber-200">Ajuste sugerido às metas</h3>
+          <p class="mt-1 text-sm leading-5 text-zinc-300">
+            {{ coachAnalysis.analysis.calorieAdjustment.direction === 'increase' ? '+' : '−' }}
+            {{ coachAnalysis.analysis.calorieAdjustment.amount }} kcal/dia ·
+            {{ coachAnalysis.analysis.calorieAdjustment.rationale }}
+          </p>
+          <button
+            type="button"
+            :disabled="isApplyingCalorieAdjustment || isAnalyzing"
+            class="mt-3 min-h-10 w-full rounded-lg bg-amber-200 px-3 py-2 text-sm font-bold text-zinc-950 disabled:cursor-wait disabled:opacity-50"
+            @click="applyCalorieAdjustment"
+          >
+            {{ isApplyingCalorieAdjustment ? 'A aplicar…' : 'Aplicar ajuste às metas' }}
+          </button>
+          <p v-if="calorieAdjustmentError" role="alert" class="mt-2 text-xs text-rose-300">
+            {{ calorieAdjustmentError }}
+          </p>
         </section>
         <section>
           <h3 class="text-xs font-semibold text-zinc-400">Foco do treino</h3>
-          <p class="mt-1 text-sm leading-5 text-zinc-300">{{ coachAnalysis.analysis.workoutAdvice }}</p>
+          <p class="mt-1 text-sm leading-5 text-zinc-300">
+            {{ coachAnalysis.analysis.workoutAdvice }}
+          </p>
         </section>
         <p class="border-t border-zinc-800 pt-2 text-xs text-zinc-500">
           Análise de {{ formatCoachDate(coachAnalysis.generatedAt) }}
@@ -511,7 +862,9 @@ function completeTask(id: string, event: Event): void {
     >
       <div class="flex items-start justify-between">
         <div class="flex items-center gap-2">
-          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-lime-300/10 text-lime-300">
+          <span
+            class="flex h-9 w-9 items-center justify-center rounded-xl bg-lime-300/10 text-lime-300"
+          >
             <Dumbbell :size="18" />
           </span>
           <div>
@@ -539,7 +892,11 @@ function completeTask(id: string, event: Event): void {
       </template>
       <template v-else>
         <p class="mt-4 text-lg font-semibold">
-          {{ lastCompletedSession?.routineName ?? workout.selectedRoutine?.name ?? 'Cria a tua primeira rotina' }}
+          {{
+            lastCompletedSession?.routineName ??
+            workout.selectedRoutine?.name ??
+            'Cria a tua primeira rotina'
+          }}
         </p>
         <p class="mt-1 text-xs text-zinc-400">
           {{
@@ -570,7 +927,9 @@ function completeTask(id: string, event: Event): void {
     >
       <div class="flex items-start justify-between">
         <div class="flex items-center gap-2">
-          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-300/10 text-violet-300">
+          <span
+            class="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-300/10 text-violet-300"
+          >
             <ListTodo :size="18" />
           </span>
           <div>
@@ -617,7 +976,9 @@ function completeTask(id: string, event: Event): void {
     >
       <div class="flex items-start justify-between">
         <div class="flex items-center gap-2">
-          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-300/10 text-sky-300">
+          <span
+            class="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-300/10 text-sky-300"
+          >
             <Target :size="18" />
           </span>
           <div>
@@ -631,7 +992,9 @@ function completeTask(id: string, event: Event): void {
       <div class="mt-4 flex items-end justify-between gap-3">
         <div>
           <p class="text-xs text-zinc-500">Peso atual</p>
-          <p class="mt-1 text-xl font-semibold">{{ currentWeight === null ? '—' : formatWeight(currentWeight) }}</p>
+          <p class="mt-1 text-xl font-semibold">
+            {{ currentWeight === null ? '—' : formatWeight(currentWeight) }}
+          </p>
         </div>
         <div class="text-right">
           <p class="text-xs text-zinc-500">Peso alvo</p>
@@ -641,15 +1004,23 @@ function completeTask(id: string, event: Event): void {
         </div>
       </div>
       <p class="mt-2 text-xs text-zinc-400">
-        <template v-if="weightRemaining === null">Define peso atual e alvo nas definições.</template>
+        <template v-if="weightRemaining === null"
+          >Define peso atual e alvo nas definições.</template
+        >
         <template v-else-if="Math.abs(weightRemaining) < 0.05">Peso alvo atingido.</template>
         <template v-else>
           Faltam {{ formatWeight(Math.abs(weightRemaining)) }} para
-          {{ weightRemaining > 0 ? 'atingir o alvo, aumentando' : 'atingir o alvo, reduzindo' }} o peso.
+          {{ weightRemaining > 0 ? 'atingir o alvo, aumentando' : 'atingir o alvo, reduzindo' }} o
+          peso.
         </template>
       </p>
       <p v-if="activeGoals.length" class="mt-3 truncate text-xs text-lime-300">
-        {{ activeGoals.slice(0, 2).map((goal) => goal.title).join(' · ') }}
+        {{
+          activeGoals
+            .slice(0, 2)
+            .map((goal) => goal.title)
+            .join(' · ')
+        }}
       </p>
     </article>
   </section>

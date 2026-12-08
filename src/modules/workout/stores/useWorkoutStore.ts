@@ -9,6 +9,8 @@ export interface WorkoutExercise {
   name: string
   equipment: string
   targetSets: number
+  targetReps: string
+  restSeconds: number
   technicalNote: string
 }
 
@@ -16,6 +18,7 @@ export interface WorkoutRoutine {
   id: string
   name: string
   exercises: WorkoutExercise[]
+  generatedPlanId?: string
 }
 
 export interface WorkoutSet {
@@ -29,6 +32,9 @@ export interface SessionExercise {
   exerciseId: string
   name: string
   equipment: string
+  targetSets: number
+  targetReps: string
+  restSeconds: number
   technicalNote: string
   sets: WorkoutSet[]
 }
@@ -46,7 +52,27 @@ export interface ExerciseInput {
   name: string
   equipment: string
   targetSets: number
+  targetReps?: string
+  restSeconds?: number
   technicalNote: string
+}
+
+interface ValidatedExerciseInput extends ExerciseInput {
+  targetReps: string
+  restSeconds: number
+}
+
+export interface WorkoutPlanDayInput {
+  day: string
+  name: string
+  exercises: Array<{
+    name: string
+    equipment: string
+    sets: number
+    reps: { min: number; max: number }
+    restSeconds: number
+    technicalNote: string
+  }>
 }
 
 interface WorkoutState {
@@ -67,6 +93,8 @@ function isNonNegativeNumber(value: unknown): value is number {
 }
 
 function normalizeExercise(value: unknown): WorkoutExercise | null {
+  const targetReps = isRecord(value) ? (value.targetReps ?? '8-12') : undefined
+  const restSeconds = isRecord(value) ? (value.restSeconds ?? 90) : undefined
   if (
     !isRecord(value) ||
     typeof value.id !== 'string' ||
@@ -75,6 +103,11 @@ function normalizeExercise(value: unknown): WorkoutExercise | null {
     typeof value.equipment !== 'string' ||
     !Number.isInteger(value.targetSets) ||
     (value.targetSets as number) < 1 ||
+    typeof targetReps !== 'string' ||
+    !/^\d{1,2}-\d{1,2}$/.test(targetReps) ||
+    !Number.isInteger(restSeconds) ||
+    (restSeconds as number) < 30 ||
+    (restSeconds as number) > 300 ||
     typeof value.technicalNote !== 'string'
   ) {
     return null
@@ -85,6 +118,8 @@ function normalizeExercise(value: unknown): WorkoutExercise | null {
     name: value.name,
     equipment: value.equipment,
     targetSets: value.targetSets as number,
+    targetReps,
+    restSeconds: restSeconds as number,
     technicalNote: value.technicalNote,
   }
 }
@@ -107,6 +142,9 @@ function normalizeRoutine(value: unknown): WorkoutRoutine | null {
     id: value.id,
     name: value.name,
     exercises: exercises.filter((exercise): exercise is WorkoutExercise => exercise !== null),
+    ...(typeof value.generatedPlanId === 'string'
+      ? { generatedPlanId: value.generatedPlanId }
+      : {}),
   }
 }
 
@@ -132,11 +170,21 @@ function normalizeSet(value: unknown): WorkoutSet | null {
 }
 
 function normalizeSessionExercise(value: unknown): SessionExercise | null {
+  const targetSets = isRecord(value) ? (value.targetSets ?? 3) : undefined
+  const targetReps = isRecord(value) ? (value.targetReps ?? '8-12') : undefined
+  const restSeconds = isRecord(value) ? (value.restSeconds ?? 90) : undefined
   if (
     !isRecord(value) ||
     typeof value.exerciseId !== 'string' ||
     typeof value.name !== 'string' ||
     typeof value.equipment !== 'string' ||
+    !Number.isInteger(targetSets) ||
+    (targetSets as number) < 1 ||
+    typeof targetReps !== 'string' ||
+    !/^\d{1,2}-\d{1,2}$/.test(targetReps) ||
+    !Number.isInteger(restSeconds) ||
+    (restSeconds as number) < 30 ||
+    (restSeconds as number) > 300 ||
     typeof value.technicalNote !== 'string' ||
     !Array.isArray(value.sets)
   ) {
@@ -150,6 +198,9 @@ function normalizeSessionExercise(value: unknown): SessionExercise | null {
     exerciseId: value.exerciseId,
     name: value.name,
     equipment: value.equipment,
+    targetSets: targetSets as number,
+    targetReps,
+    restSeconds: restSeconds as number,
     technicalNote: value.technicalNote,
     sets: sets.filter((set): set is WorkoutSet => set !== null),
   }
@@ -245,17 +296,33 @@ function loadWorkout(): WorkoutState {
   return createDefaultState()
 }
 
-function validateExerciseInput(input: ExerciseInput): ExerciseInput {
+function validateExerciseInput(input: ExerciseInput): ValidatedExerciseInput {
   const name = input.name.trim()
   if (!name) throw new Error('O nome do exercício é obrigatório.')
   if (!Number.isInteger(input.targetSets) || input.targetSets < 1 || input.targetSets > 20) {
     throw new Error('Indica entre 1 e 20 séries alvo.')
+  }
+  const targetReps = input.targetReps?.trim() || '8-12'
+  const repRange = /^(\d{1,2})-(\d{1,2})$/.exec(targetReps)
+  if (
+    !repRange ||
+    Number(repRange[1]) < 1 ||
+    Number(repRange[2]) > 30 ||
+    Number(repRange[1]) > Number(repRange[2])
+  ) {
+    throw new Error('Indica um intervalo de repetições válido, por exemplo 8-12.')
+  }
+  const restSeconds = input.restSeconds ?? 90
+  if (!Number.isInteger(restSeconds) || restSeconds < 30 || restSeconds > 300) {
+    throw new Error('O descanso tem de estar entre 30 e 300 segundos.')
   }
 
   return {
     name,
     equipment: input.equipment.trim(),
     targetSets: input.targetSets,
+    targetReps,
+    restSeconds,
     technicalNote: input.technicalNote.trim(),
   }
 }
@@ -314,11 +381,10 @@ export const useWorkoutStore = defineStore('workout', () => {
     },
   })
 
-  watch(
-    [routines, selectedRoutineId, sessions, activeSession],
-    sync.saveLocalState,
-    { deep: true, flush: 'sync' },
-  )
+  watch([routines, selectedRoutineId, sessions, activeSession], sync.saveLocalState, {
+    deep: true,
+    flush: 'sync',
+  })
   sync.start()
 
   function addRoutine(name: string): WorkoutRoutine {
@@ -363,6 +429,57 @@ export const useWorkoutStore = defineStore('workout', () => {
     return exercise
   }
 
+  function addWorkoutPlan(planId: string, days: WorkoutPlanDayInput[]): WorkoutRoutine[] {
+    if (!planId.trim() || days.length < 3 || days.length > 5) {
+      throw new Error('O plano de treino recebido não é válido.')
+    }
+
+    const plannedRoutines = days.map((day) => {
+      if (
+        !day.day.trim() ||
+        !day.name.trim() ||
+        !Array.isArray(day.exercises) ||
+        day.exercises.length < 1 ||
+        day.exercises.length > 10
+      ) {
+        throw new Error('Um dos dias do plano de treino não é válido.')
+      }
+      const exercises = day.exercises.map((exercise) => {
+        if (
+          !exercise.reps ||
+          !Number.isInteger(exercise.reps.min) ||
+          !Number.isInteger(exercise.reps.max) ||
+          exercise.reps.min < 1 ||
+          exercise.reps.max > 30 ||
+          exercise.reps.min > exercise.reps.max
+        ) {
+          throw new Error('O intervalo de repetições do plano não é válido.')
+        }
+        return {
+          id: createId(),
+          ...validateExerciseInput({
+            name: exercise.name,
+            equipment: exercise.equipment,
+            targetSets: exercise.sets,
+            targetReps: `${exercise.reps.min}-${exercise.reps.max}`,
+            restSeconds: exercise.restSeconds,
+            technicalNote: exercise.technicalNote,
+          }),
+        }
+      })
+      return {
+        id: createId(),
+        name: `${day.day}: ${day.name}`,
+        generatedPlanId: planId,
+        exercises,
+      }
+    })
+
+    routines.value.push(...plannedRoutines)
+    selectedRoutineId.value = plannedRoutines[0]?.id ?? selectedRoutineId.value
+    return plannedRoutines
+  }
+
   function updateExercise(routineId: string, exerciseId: string, input: ExerciseInput): void {
     const routine = routines.value.find((item) => item.id === routineId)
     const exercise = routine?.exercises.find((item) => item.id === exerciseId)
@@ -395,6 +512,9 @@ export const useWorkoutStore = defineStore('workout', () => {
         exerciseId: exercise.id,
         name: exercise.name,
         equipment: exercise.equipment,
+        targetSets: exercise.targetSets,
+        targetReps: exercise.targetReps,
+        restSeconds: exercise.restSeconds,
         technicalNote: exercise.technicalNote,
         sets: Array.from({ length: exercise.targetSets }, () => ({
           id: createId(),
@@ -471,7 +591,11 @@ export const useWorkoutStore = defineStore('workout', () => {
     exercise.sets = exercise.sets.filter((set) => set.id !== setId)
   }
 
-  function getLastExerciseReference(exerciseId: string): WorkoutSession | null {
+  function getLastExerciseReference(
+    exerciseId: string,
+    exerciseName?: string,
+  ): WorkoutSession | null {
+    const normalizedName = exerciseName?.trim().toLocaleLowerCase('pt-PT')
     return (
       [...sessions.value]
         .filter((session) => session.completedAt !== null)
@@ -479,7 +603,9 @@ export const useWorkoutStore = defineStore('workout', () => {
         .find((session) =>
           session.exercises.some(
             (exercise) =>
-              exercise.exerciseId === exerciseId &&
+              (exercise.exerciseId === exerciseId ||
+                (normalizedName !== undefined &&
+                  exercise.name.trim().toLocaleLowerCase('pt-PT') === normalizedName)) &&
               exercise.sets.some((set) => set.completed),
           ),
         ) ?? null
@@ -492,8 +618,13 @@ export const useWorkoutStore = defineStore('workout', () => {
     )
     if (!activeExercise) throw new Error('O exercício selecionado já não existe na sessão.')
 
-    const reference = getLastExerciseReference(exerciseId)
-    const previousExercise = reference?.exercises.find((item) => item.exerciseId === exerciseId)
+    const reference = getLastExerciseReference(exerciseId, activeExercise.name)
+    const normalizedName = activeExercise.name.trim().toLocaleLowerCase('pt-PT')
+    const previousExercise = reference?.exercises.find(
+      (item) =>
+        item.exerciseId === exerciseId ||
+        item.name.trim().toLocaleLowerCase('pt-PT') === normalizedName,
+    )
     const completedSets = previousExercise?.sets.filter((set) => set.completed) ?? []
     if (!completedSets.length) return 0
 
@@ -526,6 +657,7 @@ export const useWorkoutStore = defineStore('workout', () => {
     selectRoutine,
     removeRoutine,
     addExercise,
+    addWorkoutPlan,
     updateExercise,
     removeExercise,
     startSession,

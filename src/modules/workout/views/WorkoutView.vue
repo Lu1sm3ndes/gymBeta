@@ -15,11 +15,13 @@ import {
   X,
 } from 'lucide-vue-next'
 import { useSettingsStore } from '../../settings/stores/useSettingsStore'
+import { currentProfileSlug, profileSession } from '../../../lib/auth'
 import {
   useWorkoutStore,
   type ExerciseInput,
   type SessionExercise,
   type WorkoutExercise,
+  type WorkoutPlanDayInput,
   type WorkoutRoutine,
   type WorkoutSession,
 } from '../stores/useWorkoutStore'
@@ -34,6 +36,11 @@ const routineName = ref('')
 const exerciseFormOpen = ref(false)
 const editingExerciseId = ref<string | null>(null)
 const exerciseForm = ref<ExerciseInput>(emptyExerciseInput())
+const planObjective = ref('')
+const planDaysPerWeek = ref(3)
+const isGeneratingPlan = ref(false)
+const planError = ref('')
+const planNotice = ref('')
 
 const restPresets = [60, 90, 120]
 const selectedRestDuration = ref(90)
@@ -282,17 +289,145 @@ function sessionDuration(session: WorkoutSession): string {
   return `${minutes} min`
 }
 
-function lastReferenceFor(exerciseId: string): {
+function lastReferenceFor(
+  exerciseId: string,
+  exerciseName: string,
+): {
   date: string
   sets: SessionExercise['sets']
 } | null {
-  const session = workout.getLastExerciseReference(exerciseId)
+  const session = workout.getLastExerciseReference(exerciseId, exerciseName)
   if (!session?.completedAt) return null
-  const exercise = session.exercises.find((item) => item.exerciseId === exerciseId)
+  const exercise =
+    session.exercises.find((item) => item.exerciseId === exerciseId) ??
+    session.exercises.find(
+      (item) =>
+        item.name.trim().toLocaleLowerCase('pt-PT') ===
+        exerciseName.trim().toLocaleLowerCase('pt-PT'),
+    )
   if (!exercise) return null
   return {
     date: formatDate(session.completedAt),
     sets: exercise.sets.filter((set) => set.completed),
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function parseGeneratedPlan(value: unknown): { id: string; days: WorkoutPlanDayInput[] } | null {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    !Array.isArray(value.days) ||
+    value.days.length !== planDaysPerWeek.value
+  ) {
+    return null
+  }
+
+  const days = value.days.map((day: unknown) => {
+    if (
+      !isRecord(day) ||
+      typeof day.day !== 'string' ||
+      typeof day.name !== 'string' ||
+      !Array.isArray(day.exercises)
+    ) {
+      return null
+    }
+    const exercises = day.exercises.map((exercise: unknown) => {
+      if (
+        !isRecord(exercise) ||
+        typeof exercise.name !== 'string' ||
+        typeof exercise.equipment !== 'string' ||
+        typeof exercise.sets !== 'number' ||
+        !isRecord(exercise.reps) ||
+        typeof exercise.reps.min !== 'number' ||
+        typeof exercise.reps.max !== 'number' ||
+        typeof exercise.restSeconds !== 'number' ||
+        typeof exercise.technicalNote !== 'string'
+      ) {
+        return null
+      }
+      return {
+        name: exercise.name,
+        equipment: exercise.equipment,
+        sets: exercise.sets,
+        reps: { min: exercise.reps.min, max: exercise.reps.max },
+        restSeconds: exercise.restSeconds,
+        technicalNote: exercise.technicalNote,
+      }
+    })
+    if (exercises.some((exercise) => exercise === null)) return null
+    return {
+      day: day.day,
+      name: day.name,
+      exercises: exercises.filter(
+        (exercise): exercise is NonNullable<typeof exercise> => exercise !== null,
+      ),
+    }
+  })
+
+  if (days.some((day) => day === null)) return null
+  return {
+    id: value.id,
+    days: days.filter((day): day is WorkoutPlanDayInput => day !== null),
+  }
+}
+
+async function generateWorkoutPlan(): Promise<void> {
+  planError.value = ''
+  planNotice.value = ''
+  const sessionProfile = profileSession.value
+  if (!sessionProfile?.accessCode) {
+    planError.value = 'Inicia sessão para gerar um plano.'
+    return
+  }
+  if (!planObjective.value.trim()) {
+    planError.value = 'Indica o objetivo do plano.'
+    return
+  }
+
+  isGeneratingPlan.value = true
+  try {
+    const response = await fetch('/api/generate-workout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profileSlug: sessionProfile.slug,
+        accessCode: sessionProfile.accessCode,
+        objective: planObjective.value.trim(),
+        daysPerWeek: planDaysPerWeek.value,
+        profileNotes: settings.coachNotes,
+      }),
+    })
+    let result: unknown
+    try {
+      result = await response.json()
+    } catch (error) {
+      throw new Error('O servidor devolveu uma resposta inválida.', { cause: error })
+    }
+    if (!response.ok) {
+      const message =
+        isRecord(result) && typeof result.error === 'string'
+          ? result.error
+          : 'Não foi possível gerar o plano de treino.'
+      throw new Error(message)
+    }
+    const plan = parseGeneratedPlan(result)
+    if (!plan) throw new Error('A resposta do plano de treino está incompleta.')
+    if (currentProfileSlug.value !== sessionProfile.slug) return
+    workout.addWorkoutPlan(plan.id, plan.days)
+    planNotice.value = 'Plano guardado nas tuas rotinas de treino.'
+  } catch (error) {
+    planError.value =
+      error instanceof TypeError
+        ? 'Sem ligação à internet. Tenta novamente quando estiveres online.'
+        : error instanceof Error
+          ? error.message
+          : 'Não foi possível gerar o plano de treino.'
+  } finally {
+    isGeneratingPlan.value = false
   }
 }
 
@@ -338,6 +473,55 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
     </header>
 
     <section
+      aria-labelledby="ai-workout-plan-title"
+      class="min-w-0 space-y-4 rounded-3xl border border-violet-300/20 bg-zinc-900 p-4 sm:p-5"
+    >
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-wide text-violet-200">Coach IA</p>
+        <h2 id="ai-workout-plan-title" class="mt-1 text-lg font-semibold">Gerar plano semanal</h2>
+        <p class="mt-1 text-xs leading-5 text-zinc-400">
+          Cria até 5 planos por dia. As limitações do perfil são incluídas automaticamente.
+        </p>
+      </div>
+      <form class="space-y-3" @submit.prevent="generateWorkoutPlan">
+        <label class="block space-y-1.5 text-sm">
+          <span class="text-xs text-zinc-400">Objetivo</span>
+          <input
+            v-model="planObjective"
+            type="text"
+            maxlength="200"
+            required
+            placeholder="Ex.: ganhar força e massa muscular"
+            class="w-full min-w-0 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-base outline-none focus:border-violet-300"
+          />
+        </label>
+        <label class="block space-y-1.5 text-sm">
+          <span class="text-xs text-zinc-400">Dias disponíveis por semana</span>
+          <select
+            v-model.number="planDaysPerWeek"
+            class="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-base outline-none focus:border-violet-300"
+          >
+            <option :value="3">3 dias</option>
+            <option :value="4">4 dias</option>
+            <option :value="5">5 dias</option>
+          </select>
+        </label>
+        <p class="break-words rounded-xl bg-zinc-950 px-3 py-2.5 text-xs leading-5 text-zinc-500">
+          Restrições: {{ settings.coachNotes || 'Sem limitações indicadas no perfil.' }}
+        </p>
+        <button
+          type="submit"
+          :disabled="isGeneratingPlan"
+          class="min-h-12 w-full rounded-xl bg-violet-200 px-4 py-3 text-sm font-bold text-zinc-950 transition hover:bg-violet-100 disabled:cursor-wait disabled:opacity-50"
+        >
+          {{ isGeneratingPlan ? 'A gerar plano seguro…' : 'Gerar e guardar plano' }}
+        </button>
+      </form>
+      <p v-if="planError" role="alert" class="text-sm text-rose-300">{{ planError }}</p>
+      <p v-else-if="planNotice" role="status" class="text-sm text-lime-200">{{ planNotice }}</p>
+    </section>
+
+    <section
       v-if="workout.activeSession"
       aria-labelledby="active-workout-title"
       class="space-y-4 rounded-3xl border border-lime-300/30 bg-zinc-900 p-4 sm:p-5"
@@ -372,27 +556,31 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
           <p v-if="exercise.equipment" class="mt-1 text-xs text-zinc-400">
             {{ exercise.equipment }}
           </p>
+          <p class="mt-1 text-xs text-zinc-500">
+            {{ exercise.targetSets }} séries · {{ exercise.targetReps }} reps ·
+            {{ exercise.restSeconds }}s descanso
+          </p>
           <p v-if="exercise.technicalNote" class="mt-2 text-sm text-amber-200/80">
             Nota: {{ exercise.technicalNote }}
           </p>
         </div>
 
         <div
-          v-if="lastReferenceFor(exercise.exerciseId)"
+          v-if="lastReferenceFor(exercise.exerciseId, exercise.name)"
           class="space-y-2 rounded-xl bg-zinc-900 px-3 py-2 text-xs text-zinc-400"
         >
           <p class="font-medium text-lime-200">
-            Última sessão · {{ lastReferenceFor(exercise.exerciseId)?.date }}
+            Última sessão · {{ lastReferenceFor(exercise.exerciseId, exercise.name)?.date }}
           </p>
           <p class="mt-1">
             {{
-              lastReferenceFor(exercise.exerciseId)
+              lastReferenceFor(exercise.exerciseId, exercise.name)
                 ?.sets.map((set) => `${set.weight ?? '—'} kg × ${set.reps ?? '—'}`)
                 .join(' · ') || 'Sem séries concluídas'
             }}
           </p>
           <button
-            v-if="lastReferenceFor(exercise.exerciseId)?.sets.length"
+            v-if="lastReferenceFor(exercise.exerciseId, exercise.name)?.sets.length"
             type="button"
             class="inline-flex items-center gap-1.5 pt-1 font-medium text-lime-300"
             @click="copyPreviousSets(exercise)"
@@ -729,7 +917,8 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
             <div class="min-w-0">
               <h4 class="font-medium">{{ exercise.name }}</h4>
               <p class="mt-1 text-xs text-zinc-400">
-                {{ exercise.targetSets }} séries
+                {{ exercise.targetSets }} séries · {{ exercise.targetReps }} reps ·
+                {{ exercise.restSeconds }}s descanso
                 <span v-if="exercise.equipment"> · {{ exercise.equipment }}</span>
               </p>
               <p v-if="exercise.technicalNote" class="mt-2 text-sm text-amber-200/80">

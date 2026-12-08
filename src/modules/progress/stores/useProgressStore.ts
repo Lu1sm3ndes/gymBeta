@@ -52,9 +52,18 @@ export interface ProgressGoalInput {
   milestones: Array<Pick<GoalMilestone, 'title' | 'completed'>>
 }
 
+export type DailyHabit = 'creatine' | 'cardio'
+
+export interface DailyHabitCheckin {
+  date: string
+  creatine: boolean
+  cardio: boolean
+}
+
 interface ProgressState {
   weighIns: WeighIn[]
   goals: ProgressGoal[]
+  habits: DailyHabitCheckin[]
 }
 
 export const STORAGE_KEY = 'gym-macro-tracker:progress'
@@ -136,33 +145,54 @@ function normalizeGoal(value: unknown): ProgressGoal | null {
   }
 }
 
+function normalizeHabitCheckin(value: unknown): DailyHabitCheckin | null {
+  if (
+    !isRecord(value) ||
+    !isValidDate(value.date) ||
+    typeof value.creatine !== 'boolean' ||
+    typeof value.cardio !== 'boolean'
+  ) {
+    return null
+  }
+  return { date: value.date, creatine: value.creatine, cardio: value.cardio }
+}
+
 export function isValidProgressState(value: unknown): boolean {
   return (
     isRecord(value) &&
     Array.isArray(value.weighIns) &&
     value.weighIns.every((item) => normalizeWeighIn(item) !== null) &&
     Array.isArray(value.goals) &&
-    value.goals.every((goal) => normalizeGoal(goal) !== null)
+    value.goals.every((goal) => normalizeGoal(goal) !== null) &&
+    (value.habits === undefined ||
+      (Array.isArray(value.habits) &&
+        value.habits.every((habit) => normalizeHabitCheckin(habit) !== null)))
   )
 }
 
 function loadProgress(): ProgressState {
-  if (typeof window === 'undefined') return { weighIns: [], goals: [] }
+  if (typeof window === 'undefined') return { weighIns: [], goals: [], habits: [] }
 
   try {
     const storageKey = getProfileStorageKey(STORAGE_KEY)
-    if (!storageKey) return { weighIns: [], goals: [] }
+    if (!storageKey) return { weighIns: [], goals: [], habits: [] }
     const stored = window.localStorage.getItem(storageKey)
-    if (!stored) return { weighIns: [], goals: [] }
+    if (!stored) return { weighIns: [], goals: [], habits: [] }
 
     const parsed: unknown = JSON.parse(stored)
     if (isRecord(parsed) && Array.isArray(parsed.weighIns) && Array.isArray(parsed.goals)) {
       const weighIns = parsed.weighIns.map(normalizeWeighIn)
       const goals = parsed.goals.map(normalizeGoal)
-      if (weighIns.every((item) => item !== null) && goals.every((item) => item !== null)) {
+      const habits = Array.isArray(parsed.habits) ? parsed.habits.map(normalizeHabitCheckin) : []
+      if (
+        weighIns.every((item) => item !== null) &&
+        goals.every((item) => item !== null) &&
+        habits.every((habit) => habit !== null)
+      ) {
         return {
           weighIns: weighIns.filter((item): item is WeighIn => item !== null),
           goals: goals.filter((item): item is ProgressGoal => item !== null),
+          habits: habits.filter((habit): habit is DailyHabitCheckin => habit !== null),
         }
       }
     }
@@ -171,7 +201,7 @@ function loadProgress(): ProgressState {
   } catch (error) {
     console.error('Unable to load progress data from localStorage.', error)
   }
-  return { weighIns: [], goals: [] }
+  return { weighIns: [], goals: [], habits: [] }
 }
 
 function validateWeighIn(input: WeighInInput): WeighInInput {
@@ -220,38 +250,41 @@ export const useProgressStore = defineStore('progress', () => {
   const initialState = loadProgress()
   const weighIns = ref<WeighIn[]>(initialState.weighIns)
   const goals = ref<ProgressGoal[]>(initialState.goals)
+  const habits = ref<DailyHabitCheckin[]>(initialState.habits)
   const sync = createOfflineSync<ProgressState>({
     moduleKey: 'progress',
     storageKey: STORAGE_KEY,
     loadState: loadProgress,
-    getState: () => ({ weighIns: weighIns.value, goals: goals.value }),
+    getState: () => ({ weighIns: weighIns.value, goals: goals.value, habits: habits.value }),
     applyCloudState(value) {
       if (
         !isRecord(value) ||
         !Array.isArray(value.weighIns) ||
-        !Array.isArray(value.goals)
+        !Array.isArray(value.goals) ||
+        (value.habits !== undefined && !Array.isArray(value.habits))
       ) {
         return false
       }
       const remoteWeighIns = value.weighIns.map(normalizeWeighIn)
       const remoteGoals = value.goals.map(normalizeGoal)
+      const remoteHabits = Array.isArray(value.habits)
+        ? value.habits.map(normalizeHabitCheckin)
+        : []
       if (
         remoteWeighIns.some((item) => item === null) ||
-        remoteGoals.some((item) => item === null)
+        remoteGoals.some((item) => item === null) ||
+        remoteHabits.some((habit) => habit === null)
       ) {
         return false
       }
       weighIns.value = remoteWeighIns.filter((item): item is WeighIn => item !== null)
       goals.value = remoteGoals.filter((item): item is ProgressGoal => item !== null)
+      habits.value = remoteHabits.filter((habit): habit is DailyHabitCheckin => habit !== null)
       return true
     },
   })
 
-  watch(
-    [weighIns, goals],
-    sync.saveLocalState,
-    { deep: true, flush: 'sync' },
-  )
+  watch([weighIns, goals, habits], sync.saveLocalState, { deep: true, flush: 'sync' })
   sync.start()
 
   function addWeighIn(input: WeighInInput): WeighIn {
@@ -268,6 +301,20 @@ export const useProgressStore = defineStore('progress', () => {
 
   function removeWeighIn(id: string): void {
     weighIns.value = weighIns.value.filter((item) => item.id !== id)
+  }
+
+  function toggleDailyHabit(date: string, habit: DailyHabit): void {
+    if (!isValidDate(date)) throw new Error('Seleciona uma data válida.')
+    const checkin = habits.value.find((item) => item.date === date)
+    if (checkin) {
+      checkin[habit] = !checkin[habit]
+      return
+    }
+    habits.value.push({
+      date,
+      creatine: habit === 'creatine',
+      cardio: habit === 'cardio',
+    })
   }
 
   function addGoal(input: ProgressGoalInput): ProgressGoal {
@@ -325,9 +372,11 @@ export const useProgressStore = defineStore('progress', () => {
   return {
     weighIns,
     goals,
+    habits,
     addWeighIn,
     updateWeighIn,
     removeWeighIn,
+    toggleDailyHabit,
     addGoal,
     updateGoal,
     toggleMilestone,
