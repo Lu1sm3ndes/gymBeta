@@ -119,18 +119,23 @@ async function getGeneratedText(response: Response): Promise<string | null> {
   let body: unknown
   try {
     body = await response.json()
-  } catch {
+  } catch (error) {
+    console.error('Gemini returned an unreadable workout response.', error)
     return null
   }
-  return isRecord(body) &&
-    Array.isArray(body.candidates) &&
-    isRecord(body.candidates[0]) &&
-    isRecord(body.candidates[0].content) &&
-    Array.isArray(body.candidates[0].content.parts) &&
-    isRecord(body.candidates[0].content.parts[0]) &&
-    typeof body.candidates[0].content.parts[0].text === 'string'
-    ? body.candidates[0].content.parts[0].text
-    : null
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.candidates) ||
+    !isRecord(body.candidates[0]) ||
+    !isRecord(body.candidates[0].content) ||
+    !Array.isArray(body.candidates[0].content.parts)
+  ) {
+    return null
+  }
+  const textParts = body.candidates[0].content.parts.flatMap((part): string[] =>
+    isRecord(part) && typeof part.text === 'string' && part.thought !== true ? [part.text] : [],
+  )
+  return textParts.length ? textParts.join('') : null
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
@@ -165,23 +170,21 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     }
 
     const profileSlug = authorization.value.profile.profile_slug
-    const { data: settingsRows, error: settingsError } = await authorization.value.service.client
-      .from('app_state')
-      .select('data')
-      .eq('profile_slug', profileSlug)
-      .like('module_key', '%:settings')
-      .order('updated_at', { ascending: false })
-      .limit(1)
-    if (settingsError) throw settingsError
-    const { data: workoutRows, error: workoutError } = await authorization.value.service.client
-      .from('app_state')
-      .select('data')
-      .eq('profile_slug', profileSlug)
-      .like('module_key', '%:workout')
-      .order('updated_at', { ascending: false })
-      .limit(1)
-    if (workoutError) throw workoutError
-    const settingsData = settingsRows?.[0]?.data
+    let settingsData: unknown
+    try {
+      const { data, error } = await authorization.value.service.client
+        .from('app_state')
+        .select('data')
+        .eq('profile_slug', profileSlug)
+        .like('module_key', '%:settings')
+        .order('updated_at', { ascending: false })
+        .limit(1)
+      if (error) throw error
+      settingsData = data?.[0]?.data
+    } catch (error) {
+      console.error('Unable to load optional profile settings for workout generation.', error)
+    }
+
     const equipmentByKey = new Map<string, string>([['peso corporal', 'Peso corporal']])
     if (isRecord(settingsData) && Array.isArray(settingsData.equipment)) {
       for (const equipment of settingsData.equipment) {
@@ -190,7 +193,22 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
         }
       }
     }
-    const workoutData = workoutRows?.[0]?.data
+
+    let workoutData: unknown
+    try {
+      const { data, error } = await authorization.value.service.client
+        .from('app_state')
+        .select('data')
+        .eq('profile_slug', profileSlug)
+        .like('module_key', '%:workout')
+        .order('updated_at', { ascending: false })
+        .limit(1)
+      if (error) throw error
+      workoutData = data?.[0]?.data
+    } catch (error) {
+      console.error('Unable to load optional workout history for workout generation.', error)
+    }
+
     if (isRecord(workoutData) && Array.isArray(workoutData.routines)) {
       for (const routine of workoutData.routines) {
         if (!isRecord(routine) || !Array.isArray(routine.exercises)) continue
@@ -208,9 +226,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     const savedNotes =
       isRecord(settingsData) && typeof settingsData.coachNotes === 'string'
         ? settingsData.coachNotes
-        : null
-    const profileNotes = [savedNotes ?? authorization.value.profile.notes, req.body.profileNotes]
-      .filter((note, index, notes) => notes.indexOf(note) === index)
+        : ''
+    const profileNotes = [
+      authorization.value.profile.notes,
+      savedNotes,
+      req.body.profileNotes,
+    ]
+      .map((note) => note.trim())
+      .filter((note, index, notes) => note && notes.indexOf(note) === index)
       .join('\n')
     if (profileNotes.length > 3000) {
       res.status(400).json({ error: 'As notas do perfil excedem o limite permitido para o plano.' })
@@ -263,12 +286,17 @@ Responde exclusivamente com JSON válido, sem markdown, no formato {"days":[{"da
         },
       )
       if (!response.ok) {
+        console.error('Gemini workout request failed.', {
+          status: response.status,
+          statusText: response.statusText,
+        })
         res.status(502).json({ error: `A API Gemini respondeu com HTTP ${response.status}.` })
         return
       }
 
       const generatedText = await getGeneratedText(response)
       if (!generatedText) {
+        console.error('Gemini returned no workout text.')
         res.status(502).json({ error: 'A API Gemini não devolveu um plano de treino válido.' })
         return
       }
@@ -282,7 +310,8 @@ Responde exclusivamente com JSON válido, sem markdown, no formato {"days":[{"da
             .replace(/\s*```$/, '')
             .trim(),
         )
-      } catch {
+      } catch (error) {
+        console.error('Gemini returned invalid workout plan JSON.', error)
         res.status(502).json({ error: 'A API Gemini devolveu dados num formato inválido.' })
         return
       }
@@ -293,6 +322,7 @@ Responde exclusivamente com JSON válido, sem markdown, no formato {"days":[{"da
         equipmentByKey,
       )
       if (!plan) {
+        console.error('Gemini returned an incomplete or invalid workout plan.')
         res.status(502).json({ error: 'A API Gemini devolveu um plano incompleto ou inválido.' })
         return
       }

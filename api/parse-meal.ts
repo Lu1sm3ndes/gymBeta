@@ -186,6 +186,7 @@ import {
 
         if (!geminiResponse.ok) {
           const error = await getGeminiError(geminiResponse, apiKey, controller.signal)
+          console.error('Gemini meal request failed.', error)
           res.status(502).json({ error })
           return
         }
@@ -195,6 +196,7 @@ import {
           responseBody = await geminiResponse.json()
         } catch (error) {
           if (controller.signal.aborted) throw error
+          console.error('Unable to decode the Gemini meal response.', error)
           res.status(502).json({ error: 'A API Gemini devolveu uma resposta inválida.' })
           return
         }
@@ -224,7 +226,8 @@ import {
         let parsed: unknown
         try {
           parsed = JSON.parse(cleanedText)
-        } catch {
+        } catch (error) {
+          console.error('Gemini returned invalid meal response JSON.', error)
           res.status(502).json({ error: 'A API Gemini devolveu dados num formato inválido.' })
           return
         }
@@ -261,16 +264,18 @@ import {
         }
 
         res.status(200).json({ items })
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) {
           res.status(504).json({ error: 'A API Gemini excedeu o tempo limite de 15 segundos.' })
           return
         }
+        console.error('Unable to generate a meal analysis.', error)
         res.status(502).json({ error: 'Não foi possível contactar a API Gemini. Tenta novamente.' })
       } finally {
         clearTimeout(timeout)
       }
-    } catch {
+    } catch (error) {
+      console.error('Unexpected error in the meal analysis API endpoint.', error)
       res.status(500).json({ error: 'Ocorreu um erro inesperado ao calcular a refeição.' })
     }
   }

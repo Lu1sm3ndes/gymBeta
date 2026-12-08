@@ -380,6 +380,7 @@ ${JSON.stringify(coachInput)}`
 
       if (!geminiResponse.ok) {
         const error = await getGeminiError(geminiResponse, apiKey, controller.signal)
+        console.error('Gemini Coach request failed.', error)
         res.status(502).json({ error })
         return
       }
@@ -389,6 +390,7 @@ ${JSON.stringify(coachInput)}`
         responseBody = await geminiResponse.json()
       } catch (error) {
         if (controller.signal.aborted) throw error
+        console.error('Unable to decode the Gemini Coach response.', error)
         res.status(502).json({ error: 'A API Gemini devolveu uma resposta inválida.' })
         return
       }
@@ -418,7 +420,8 @@ ${JSON.stringify(coachInput)}`
             .replace(/\s*```$/, '')
             .trim(),
         )
-      } catch {
+      } catch (error) {
+        console.error('Gemini returned invalid Coach response JSON.', error)
         res.status(502).json({ error: 'A API Gemini devolveu dados num formato inválido.' })
         return
       }
@@ -445,16 +448,18 @@ ${JSON.stringify(coachInput)}`
       }
 
       res.status(200).json(analysis)
-    } catch {
+    } catch (error) {
       if (controller.signal.aborted) {
         res.status(504).json({ error: 'A API Gemini excedeu o tempo limite de 15 segundos.' })
         return
       }
+      console.error('Unable to generate the Coach AI analysis.', error)
       res.status(502).json({ error: 'Não foi possível contactar a API Gemini. Tenta novamente.' })
     } finally {
       clearTimeout(timeout)
     }
-  } catch {
+  } catch (error) {
+    console.error('Unexpected error in the Coach AI API endpoint.', error)
     res.status(500).json({ error: 'Ocorreu um erro inesperado ao gerar a análise do Coach IA.' })
   }
 }

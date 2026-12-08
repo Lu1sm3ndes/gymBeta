@@ -45,5 +45,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     res.status(400).json({ error: 'Ação de perfil não válida.' })
     return
   }
-  await actionHandler(req, res)
+  try {
+    await actionHandler(req, res)
+  } catch (error) {
+    console.error('Unhandled error in the profile API endpoint.', error)
+    res.status(500).json({ error: 'Ocorreu um erro inesperado ao gerir o perfil.' })
+  }
 }

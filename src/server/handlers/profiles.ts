@@ -64,7 +64,9 @@ function createProfileStore(): ProfileManagementStore {
         .select('profile_slug, data, updated_at')
         .like('module_key', '%:settings')
         .order('updated_at', { ascending: false })
-      if (settingsError) throw settingsError
+      if (settingsError) {
+        console.error('Unable to load optional settings while listing profiles.', settingsError)
+      }
 
       const currentSettings = new Map<string, { daily_goals?: unknown; notes?: unknown }>()
       for (const row of settingsRows ?? []) {

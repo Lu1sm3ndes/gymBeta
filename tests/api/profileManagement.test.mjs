@@ -432,7 +432,10 @@ test('serverless route protects profile CRUD against a local Supabase-compatible
       return
     }
     if (url.pathname === '/rest/v1/app_state' && req.method === 'GET') {
-      json(200, [])
+      json(400, {
+        code: '42703',
+        message: 'column app_state.profile_slug does not exist',
+      })
       return
     }
     if (url.pathname === '/storage/v1/object/list/app-media' && req.method === 'POST') {
