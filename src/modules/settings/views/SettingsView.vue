@@ -808,7 +808,7 @@ function getRequiredProfileStorageKey(baseKey: string): string {
               type="button"
               :disabled="isManagingUsers"
               :aria-label="`Remover ${profile.display_name}`"
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-red-400/10 hover:text-red-300 disabled:opacity-50"
+              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-red-400/10 hover:text-red-300 disabled:opacity-50"
               @click="removeManagedProfile(profile)"
             >
               <Trash2 :size="17" />
@@ -856,14 +856,14 @@ function getRequiredProfileStorageKey(baseKey: string): string {
       <div class="grid grid-cols-2 gap-2">
         <button
           type="button"
-          class="flex items-center justify-center gap-2 rounded-xl border border-zinc-700 px-3 py-3 text-sm font-medium text-zinc-300"
+          class="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-zinc-700 px-3 py-3 text-sm font-medium text-zinc-300"
           @click="exportBackup"
         >
           <Download :size="16" /> Exportar JSON
         </button>
         <button
           type="button"
-          class="flex items-center justify-center gap-2 rounded-xl border border-zinc-700 px-3 py-3 text-sm font-medium text-zinc-300"
+          class="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-zinc-700 px-3 py-3 text-sm font-medium text-zinc-300"
           @click="backupInput?.click()"
         >
           <Upload :size="16" /> Importar JSON
@@ -1083,7 +1083,7 @@ function getRequiredProfileStorageKey(baseKey: string): string {
             class="inline-flex max-w-full items-center gap-2 rounded-full border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300"
           >
             <span class="break-words">{{ item }}</span>
-            <button type="button" :aria-label="`Remover ${item}`" class="shrink-0 text-zinc-500 hover:text-red-300" @click="settings.removeEquipment(item)">
+            <button type="button" :aria-label="`Remover ${item}`" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:text-red-300" @click="settings.removeEquipment(item)">
               <Trash2 :size="13" />
             </button>
           </li>
@@ -1129,7 +1129,7 @@ function getRequiredProfileStorageKey(baseKey: string): string {
               <button
                 type="button"
                 :aria-label="`Remover ${course.name}`"
-                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 transition hover:bg-red-400/10 hover:text-red-300"
+                class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-500 transition hover:bg-red-400/10 hover:text-red-300"
                 @click="removeCourse(course.id, course.name)"
               >
                 <Trash2 :size="17" />
@@ -1157,7 +1157,7 @@ function getRequiredProfileStorageKey(baseKey: string): string {
                   <Plus :size="14" /> Elemento
                 </button>
               </div>
-              <div class="grid grid-cols-[minmax(0,1fr)_4.5rem_4rem_2rem] gap-2 px-2 text-[10px] text-zinc-500">
+              <div class="grid grid-cols-[minmax(0,1fr)_4.5rem_4rem_2.75rem] gap-2 px-2 text-[10px] text-zinc-500">
                 <span>Elemento</span>
                 <span>Peso (%)</span>
                 <span>Nota</span>
@@ -1166,7 +1166,7 @@ function getRequiredProfileStorageKey(baseKey: string): string {
               <div
                 v-for="assessment in course.assessments"
                 :key="assessment.id"
-                class="grid grid-cols-[minmax(0,1fr)_4.5rem_4rem_2rem] items-center gap-2"
+                class="grid grid-cols-[minmax(0,1fr)_4.5rem_4rem_2.75rem] items-center gap-2"
               >
                 <input
                   :value="assessment.name"
@@ -1204,7 +1204,7 @@ function getRequiredProfileStorageKey(baseKey: string): string {
                 <button
                   type="button"
                   :aria-label="`Remover ${assessment.name}`"
-                  class="flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:text-red-300"
+                  class="flex h-11 w-11 items-center justify-center rounded-full text-zinc-500 hover:text-red-300"
                   @click="settings.removeAssessment(course.id, assessment.id)"
                 >
                   <Trash2 :size="14" />

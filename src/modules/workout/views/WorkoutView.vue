@@ -488,14 +488,13 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
         :class="{ 'border-amber-400/60 bg-amber-950/95': restFinished }"
       >
         <div class="flex items-center justify-between gap-3">
-          <span class="text-xs font-medium text-zinc-400">
+          <span class="text-xs font-medium text-zinc-400" role="status" aria-live="polite">
             {{ restFinished ? 'Descanso terminado' : 'Descanso' }}
           </span>
           <span
             class="font-mono text-2xl font-semibold tabular-nums"
             :class="restFinished ? 'text-amber-300' : 'text-zinc-100'"
-            aria-live="polite"
-            aria-atomic="true"
+            aria-live="off"
           >
             {{ formatTime(secondsRemaining) }}
           </span>
@@ -624,7 +623,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
         <button
           type="button"
           aria-label="Descartar sessão"
-          class="rounded-full p-2 text-zinc-500 hover:bg-zinc-800 hover:text-red-300"
+          class="flex h-11 w-11 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-800 hover:text-red-300"
           @click="discardSession"
         >
           <X :size="18" />
@@ -673,7 +672,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
           <button
             v-if="lastReferenceFor(exercise.exerciseId, exercise.name)?.sets.length"
             type="button"
-            class="inline-flex items-center gap-1.5 pt-1 font-medium text-lime-300"
+            class="inline-flex min-h-11 items-center gap-1.5 font-medium text-lime-300"
             @click="copyPreviousSets(exercise)"
           >
             <Copy :size="13" /> Copiar séries anteriores
@@ -776,15 +775,14 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
           <h2 id="rest-timer-title" class="flex items-center gap-2 font-semibold">
             <Clock3 :size="18" class="text-lime-300" /> Descanso
           </h2>
-          <p class="mt-1 text-xs text-zinc-500">
+          <p class="mt-1 text-xs text-zinc-500" role="status" aria-live="polite">
             {{ restFinished ? 'Descanso terminado — próxima série!' : 'Cronómetro entre séries' }}
           </p>
         </div>
         <p
           class="font-mono text-3xl font-semibold tabular-nums"
           :class="restFinished ? 'text-amber-300' : 'text-zinc-100'"
-          aria-live="polite"
-          aria-atomic="true"
+          aria-live="off"
         >
           {{ formatTime(secondsRemaining) }}
         </p>
@@ -794,7 +792,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
           v-for="preset in restPresets"
           :key="preset"
           type="button"
-          class="rounded-lg border px-3 py-2 text-xs font-semibold transition"
+          class="min-h-11 rounded-lg border px-3 py-2 text-xs font-semibold transition"
           :class="
             selectedRestDuration === preset
               ? 'border-lime-300 bg-lime-300/10 text-lime-200'
@@ -808,7 +806,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
           <button
             v-if="timerRunning"
             type="button"
-            class="flex items-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-2 text-xs font-semibold hover:bg-zinc-700"
+            class="flex min-h-11 items-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-2 text-xs font-semibold hover:bg-zinc-700"
             @click="pauseRest"
           >
             <Pause :size="14" /> Pausar
@@ -816,7 +814,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
           <button
             v-else
             type="button"
-            class="flex items-center gap-1.5 rounded-lg bg-lime-300 px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-lime-200"
+            class="flex min-h-11 items-center gap-1.5 rounded-lg bg-lime-300 px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-lime-200"
             @click="startRest(secondsRemaining || selectedRestDuration)"
           >
             <Play :size="14" /> {{ restFinished ? 'Reiniciar' : 'Iniciar' }}
@@ -824,7 +822,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
           <button
             type="button"
             aria-label="Reiniciar cronómetro"
-            class="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-700 text-zinc-400 hover:bg-zinc-800"
+            class="flex h-11 w-11 items-center justify-center rounded-lg border border-zinc-700 text-zinc-400 hover:bg-zinc-800"
             @click="resetRest"
           >
             <RotateCcw :size="15" />
@@ -893,7 +891,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
           v-for="routine in workout.routines"
           :key="routine.id"
           type="button"
-          class="shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition"
+          class="min-h-11 shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition"
           :class="
             routine.id === workout.selectedRoutineId
               ? 'border-lime-300 bg-lime-300 text-zinc-950'
@@ -919,7 +917,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
             <button
               type="button"
               :aria-label="`Editar rotina ${selectedRoutine.name}`"
-              class="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+              class="flex h-11 w-11 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
               @click="openEditRoutine(selectedRoutine)"
             >
               <Pencil :size="16" />
@@ -927,7 +925,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
             <button
               type="button"
               :aria-label="`Apagar rotina ${selectedRoutine.name}`"
-              class="rounded-lg p-2 text-zinc-500 hover:bg-zinc-800 hover:text-red-300"
+              class="flex h-11 w-11 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-800 hover:text-red-300"
               @click="deleteRoutine(selectedRoutine)"
             >
               <Trash2 :size="16" />
@@ -1021,7 +1019,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
               <button
                 type="button"
                 :aria-label="`Editar exercício ${exercise.name}`"
-                class="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                class="flex h-11 w-11 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
                 @click="openEditExercise(exercise)"
               >
                 <Pencil :size="15" />
@@ -1029,7 +1027,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
               <button
                 type="button"
                 :aria-label="`Apagar exercício ${exercise.name}`"
-                class="rounded-lg p-2 text-zinc-500 hover:bg-zinc-800 hover:text-red-300"
+                class="flex h-11 w-11 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-800 hover:text-red-300"
                 @click="deleteExercise(exercise)"
               >
                 <Trash2 :size="15" />

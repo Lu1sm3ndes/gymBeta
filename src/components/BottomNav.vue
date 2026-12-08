@@ -30,7 +30,8 @@ const items = [
         <a
           :href="href"
           @click="navigate"
-          class="flex min-w-0 flex-col items-center justify-center gap-1 py-1 text-[10px] font-medium transition-colors"
+          :aria-current="isExactActive ? 'page' : undefined"
+          class="flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 py-1 text-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-300"
           :class="isExactActive ? 'text-lime-300' : 'text-zinc-500 hover:text-zinc-300'"
         >
           <span

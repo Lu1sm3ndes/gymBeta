@@ -14,6 +14,7 @@ import {
 import { RouterLink, useRouter } from 'vue-router'
 import { useNutritionStore } from '../../nutrition/stores/useNutritionStore'
 import { useProgressStore } from '../../progress/stores/useProgressStore'
+import { calculateWeightTrend } from '../../progress/utils/weightTrend'
 import { useSettingsStore } from '../../settings/stores/useSettingsStore'
 import { useTasksStore, type Task } from '../../tasks/stores/useTasksStore'
 import { useWorkoutStore } from '../../workout/stores/useWorkoutStore'
@@ -161,41 +162,7 @@ watch(todayWeighIn, (weighIn) => {
   weighInInput.value = weighIn ? String(weighIn.weight) : ''
 })
 
-const weightTrend = computed(() => {
-  function averageBetween(startOffset: number): { average: number | null; days: number } {
-    const readingsByDate = new Map<string, number[]>()
-    for (let offset = startOffset; offset < startOffset + 7; offset += 1) {
-      const date = new Date()
-      date.setDate(date.getDate() - offset)
-      readingsByDate.set(localDate(date), [])
-    }
-    for (const weighIn of progress.weighIns) {
-      const readings = readingsByDate.get(weighIn.date)
-      if (readings) readings.push(weighIn.weight)
-    }
-    const readingsByDay = [...readingsByDate.values()]
-    const readings = readingsByDay.flat()
-    return {
-      average: readings.length
-        ? readings.reduce((sum, weight) => sum + weight, 0) / readings.length
-        : null,
-      days: readingsByDay.filter((dayReadings) => dayReadings.length > 0).length,
-    }
-  }
-
-  const current = averageBetween(0)
-  const previous = averageBetween(7)
-  return {
-    currentAverage: current.average,
-    currentDays: current.days,
-    previousAverage: previous.average,
-    previousDays: previous.days,
-    weeklyChange:
-      current.average !== null && previous.average !== null
-        ? current.average - previous.average
-        : null,
-  }
-})
+const weightTrend = computed(() => calculateWeightTrend(progress.weighIns))
 const weeklyAverages = computed(() => {
   const totals = Array.from({ length: 7 }, () => ({
     calories: 0,
@@ -577,15 +544,12 @@ function completeTask(id: string, event: Event): void {
       </div>
     </header>
 
-    <article
-      role="link"
-      tabindex="0"
-      aria-label="Abrir Nutrição"
-      class="cursor-pointer rounded-2xl border border-zinc-800 bg-zinc-900 p-4 transition hover:border-zinc-700"
-      @click="router.push('/nutrition')"
-      @keydown.enter="router.push('/nutrition')"
-    >
-      <div class="flex items-start justify-between">
+    <article class="rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+      <RouterLink
+        to="/nutrition"
+        aria-label="Abrir Nutrição"
+        class="flex items-start justify-between rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-300"
+      >
         <div class="flex items-center gap-2">
           <span
             class="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-400/10 text-orange-300"
@@ -598,7 +562,7 @@ function completeTask(id: string, event: Event): void {
           </div>
         </div>
         <ArrowUpRight :size="18" class="text-zinc-500" />
-      </div>
+      </RouterLink>
 
       <div class="mt-4 grid grid-cols-2 gap-3">
         <div>
@@ -659,7 +623,7 @@ function completeTask(id: string, event: Event): void {
           <button
             type="button"
             :aria-pressed="todayHabitCheckin.creatine"
-            class="rounded-full border px-3 py-2 text-xs font-medium transition"
+            class="min-h-11 rounded-full border px-3 py-2 text-xs font-medium transition"
             :class="
               todayHabitCheckin.creatine
                 ? 'border-lime-300/50 bg-lime-300/10 text-lime-200'
@@ -672,7 +636,7 @@ function completeTask(id: string, event: Event): void {
           <button
             type="button"
             :aria-pressed="todayHabitCheckin.cardio"
-            class="rounded-full border px-3 py-2 text-xs font-medium transition"
+            class="min-h-11 rounded-full border px-3 py-2 text-xs font-medium transition"
             :class="
               todayHabitCheckin.cardio
                 ? 'border-lime-300/50 bg-lime-300/10 text-lime-200'
@@ -709,12 +673,12 @@ function completeTask(id: string, event: Event): void {
             max="500"
             step="0.1"
             placeholder="kg"
-            class="w-24 min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-sm tabular-nums outline-none focus:border-lime-300"
+            class="min-h-11 w-24 min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-sm tabular-nums outline-none focus:border-lime-300"
           />
           <button
             type="submit"
             :disabled="isSavingWeight"
-            class="min-h-10 shrink-0 rounded-lg bg-lime-300 px-3 py-2 text-xs font-bold text-zinc-950 disabled:opacity-50"
+            class="min-h-11 shrink-0 rounded-lg bg-lime-300 px-3 py-2 text-xs font-bold text-zinc-950 disabled:opacity-50"
           >
             {{ isSavingWeight ? 'A guardar…' : 'Guardar' }}
           </button>
@@ -857,15 +821,12 @@ function completeTask(id: string, event: Event): void {
       </div>
     </article>
 
-    <article
-      role="link"
-      tabindex="0"
-      aria-label="Abrir Treino"
-      class="cursor-pointer rounded-2xl border border-zinc-800 bg-zinc-900 p-4 transition hover:border-zinc-700"
-      @click="router.push('/workout')"
-      @keydown.enter="router.push('/workout')"
-    >
-      <div class="flex items-start justify-between">
+    <article class="rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+      <RouterLink
+        to="/workout"
+        aria-label="Abrir Treino"
+        class="flex items-start justify-between rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-300"
+      >
         <div class="flex items-center gap-2">
           <span
             class="flex h-9 w-9 items-center justify-center rounded-xl bg-lime-300/10 text-lime-300"
@@ -880,7 +841,7 @@ function completeTask(id: string, event: Event): void {
           </div>
         </div>
         <ArrowUpRight :size="18" class="text-zinc-500" />
-      </div>
+      </RouterLink>
 
       <template v-if="workout.activeSession">
         <p class="mt-4 text-lg font-semibold">{{ workout.activeSession.routineName }}</p>
@@ -889,7 +850,7 @@ function completeTask(id: string, event: Event): void {
         </p>
         <button
           type="button"
-          class="mt-3 w-full rounded-xl bg-lime-300 px-3 py-2.5 text-sm font-bold text-zinc-950"
+          class="mt-3 min-h-11 w-full rounded-xl bg-lime-300 px-3 py-2.5 text-sm font-bold text-zinc-950"
           @click.stop="router.push('/workout')"
         >
           Retomar sessão
@@ -914,7 +875,7 @@ function completeTask(id: string, event: Event): void {
         </p>
         <button
           type="button"
-          class="mt-3 w-full rounded-xl border border-lime-300/30 bg-lime-300/10 px-3 py-2.5 text-sm font-bold text-lime-300"
+          class="mt-3 min-h-11 w-full rounded-xl border border-lime-300/30 bg-lime-300/10 px-3 py-2.5 text-sm font-bold text-lime-300"
           @click.stop="startSuggestedWorkout"
         >
           {{ workout.selectedRoutine ? 'Iniciar treino' : 'Abrir treino' }}
@@ -922,15 +883,12 @@ function completeTask(id: string, event: Event): void {
       </template>
     </article>
 
-    <article
-      role="link"
-      tabindex="0"
-      aria-label="Abrir Tarefas"
-      class="cursor-pointer rounded-2xl border border-zinc-800 bg-zinc-900 p-4 transition hover:border-zinc-700"
-      @click="router.push('/tasks')"
-      @keydown.enter="router.push('/tasks')"
-    >
-      <div class="flex items-start justify-between">
+    <article class="rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+      <RouterLink
+        to="/tasks"
+        aria-label="Abrir Tarefas"
+        class="flex items-start justify-between rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-300"
+      >
         <div class="flex items-center gap-2">
           <span
             class="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-300/10 text-violet-300"
@@ -943,7 +901,7 @@ function completeTask(id: string, event: Event): void {
           </div>
         </div>
         <ArrowUpRight :size="18" class="text-zinc-500" />
-      </div>
+      </RouterLink>
 
       <div v-if="urgentTasks.length" class="mt-3 divide-y divide-zinc-800">
         <div
@@ -954,7 +912,7 @@ function completeTask(id: string, event: Event): void {
           <button
             type="button"
             :aria-label="`Concluir ${task.title}`"
-            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-zinc-700 text-zinc-500 transition hover:border-lime-300 hover:text-lime-300"
+            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-zinc-700 text-zinc-500 transition hover:border-lime-300 hover:text-lime-300"
             @click="completeTask(task.id, $event)"
           >
             <Check :size="14" />
@@ -984,15 +942,12 @@ function completeTask(id: string, event: Event): void {
       </p>
     </article>
 
-    <article
-      role="link"
-      tabindex="0"
-      aria-label="Abrir Progresso"
-      class="cursor-pointer rounded-2xl border border-zinc-800 bg-zinc-900 p-4 transition hover:border-zinc-700"
-      @click="router.push('/progress')"
-      @keydown.enter="router.push('/progress')"
-    >
-      <div class="flex items-start justify-between">
+    <article class="rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+      <RouterLink
+        to="/progress"
+        aria-label="Abrir Progresso"
+        class="flex items-start justify-between rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-300"
+      >
         <div class="flex items-center gap-2">
           <span
             class="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-300/10 text-sky-300"
@@ -1005,7 +960,7 @@ function completeTask(id: string, event: Event): void {
           </div>
         </div>
         <ArrowUpRight :size="18" class="text-zinc-500" />
-      </div>
+      </RouterLink>
 
       <div class="mt-4 flex items-end justify-between gap-3">
         <div>

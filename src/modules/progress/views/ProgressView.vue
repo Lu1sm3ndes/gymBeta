@@ -530,7 +530,7 @@ function goalProgress(goal: ProgressGoal): number {
             <button
               type="button"
               aria-label="Remover imagem"
-              class="flex h-9 w-9 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-800 hover:text-white"
+              class="flex h-11 w-11 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-800 hover:text-white"
               @click="weighInPhoto = null"
             >
               <X :size="17" />
@@ -597,7 +597,7 @@ function goalProgress(goal: ProgressGoal): number {
             <button
               type="button"
               :aria-label="`Editar pesagem de ${formatDate(entry.date)}`"
-              class="flex h-9 w-9 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-800 hover:text-lime-300"
+              class="flex h-11 w-11 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-800 hover:text-lime-300"
               @click="editWeighIn(entry.id)"
             >
               <Pencil :size="16" />
@@ -605,7 +605,7 @@ function goalProgress(goal: ProgressGoal): number {
             <button
               type="button"
               :aria-label="`Eliminar pesagem de ${formatDate(entry.date)}`"
-              class="flex h-9 w-9 items-center justify-center rounded-full text-zinc-500 transition hover:bg-red-400/10 hover:text-red-300"
+              class="flex h-11 w-11 items-center justify-center rounded-full text-zinc-500 transition hover:bg-red-400/10 hover:text-red-300"
               @click="removeWeighIn(entry.id)"
             >
               <Trash2 :size="16" />
@@ -741,7 +741,7 @@ function goalProgress(goal: ProgressGoal): number {
                 type="button"
                 :aria-label="`Objetivo concluído: ${goal.title}`"
                 aria-pressed="true"
-                class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-lime-300 text-zinc-950"
+                class="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-lime-300 text-zinc-950"
               >
                 <Check :size="13" />
               </button>
@@ -750,7 +750,7 @@ function goalProgress(goal: ProgressGoal): number {
                 type="button"
                 :aria-label="`Concluir objetivo ${goal.title}`"
                 aria-pressed="false"
-                class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-zinc-600 text-transparent transition hover:border-lime-300 hover:text-lime-300"
+                class="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-zinc-600 text-transparent transition hover:border-lime-300 hover:text-lime-300"
                 @click="progress.toggleGoalCompleted(goal.id)"
               >
                 <Check :size="13" />
@@ -814,7 +814,7 @@ function goalProgress(goal: ProgressGoal): number {
                 <button
                   type="button"
                   :aria-label="`Editar objetivo ${goal.title}`"
-                  class="flex h-9 w-9 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-800 hover:text-lime-300"
+                  class="flex h-11 w-11 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-800 hover:text-lime-300"
                   @click="editGoal(goal)"
                 >
                   <Pencil :size="16" />
@@ -822,7 +822,7 @@ function goalProgress(goal: ProgressGoal): number {
                 <button
                   type="button"
                   :aria-label="`Eliminar objetivo ${goal.title}`"
-                  class="flex h-9 w-9 items-center justify-center rounded-full text-zinc-500 transition hover:bg-red-400/10 hover:text-red-300"
+                  class="flex h-11 w-11 items-center justify-center rounded-full text-zinc-500 transition hover:bg-red-400/10 hover:text-red-300"
                   @click="progress.removeGoal(goal.id)"
                 >
                   <Trash2 :size="16" />
