@@ -201,14 +201,9 @@ const proteinProgress = computed(() =>
     : 0,
 )
 
-const activeSemester = computed(() => {
-  const month = new Date().getMonth() + 1
-  return month >= 9 || month === 1 ? '1.º Semestre' : '2.º Semestre'
-})
-
 const urgentTasks = computed(() =>
   taskStore.tasks
-    .filter((task) => task.semester === activeSemester.value && !task.completed)
+    .filter((task) => !task.completed)
     .sort((a, b) => (a.dueDate ?? '9999-12-31').localeCompare(b.dueDate ?? '9999-12-31'))
     .slice(0, 5),
 )
@@ -897,7 +892,7 @@ function completeTask(id: string, event: Event): void {
           </span>
           <div>
             <p class="text-sm font-semibold">Tarefas</p>
-            <p class="text-xs text-zinc-500">{{ activeSemester }} · tarefas relevantes</p>
+            <p class="text-xs text-zinc-500">Tarefas pendentes</p>
           </div>
         </div>
         <ArrowUpRight :size="18" class="text-zinc-500" />
