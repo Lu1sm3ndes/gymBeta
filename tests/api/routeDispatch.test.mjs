@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import aiToolsHandler from '../../api/ai-tools.ts'
-import profileHandler from '../../api/profile.ts'
+import { createJiti } from 'jiti'
+
+const jiti = createJiti(import.meta.url)
+const { default: aiToolsHandler } = await jiti.import('../../api/ai-tools.ts')
+const { default: profileHandler } = await jiti.import('../../api/profile.ts')
 
 async function invoke(handler, req) {
   let statusCode = 0

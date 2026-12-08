@@ -1,4 +1,4 @@
-import { authorizeAiRequest } from '../aiAccess.ts'
+import { authorizeAiRequest } from '../aiAccess'
 
 interface ApiRequest {
   method?: string
@@ -54,7 +54,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   }
 
   const authorization = await authorizeAiRequest(req)
-  if (!authorization.ok) {
+  if (authorization.ok === false) {
     res.status(authorization.status).json({ error: authorization.error })
     return
   }

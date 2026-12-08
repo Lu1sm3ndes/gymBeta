@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import test from 'node:test'
+import { createJiti } from 'jiti'
 import { createProfileManagementHandler } from '../../src/server/profileManagement.ts'
+
+const jiti = createJiti(import.meta.url)
 
 function createStore(overrides = {}) {
   const calls = []
@@ -386,7 +389,7 @@ test('serverless route protects profile CRUD against a local Supabase-compatible
 
   let handler
   try {
-    handler = (await import('../../api/profile.ts')).default
+    handler = (await jiti.import('../../api/profile.ts')).default
     const api = createServer(async (req, res) => {
       let rawBody = ''
       for await (const chunk of req) rawBody += chunk
