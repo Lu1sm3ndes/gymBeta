@@ -1,4 +1,5 @@
 import generateWorkoutHandler from '../src/server/handlers/generateWorkout.js'
+import planPersonalTasksHandler from '../src/server/handlers/planPersonalTasks.js'
 import copyGymEquipmentHandler from '../src/server/handlers/copyGymEquipment.js'
 import suggestMealHandler from '../src/server/handlers/suggestMeal.js'
 
@@ -29,6 +30,7 @@ function getAction(req: ApiRequest): string | null {
 const handlers: Record<string, Handler> = {
   'suggest-meal': suggestMealHandler,
   'generate-workout': generateWorkoutHandler,
+  'plan-personal-tasks': planPersonalTasksHandler,
   'copy-gym-equipment': copyGymEquipmentHandler,
 }
 

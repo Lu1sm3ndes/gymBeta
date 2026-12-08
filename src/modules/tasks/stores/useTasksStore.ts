@@ -210,8 +210,16 @@ export const useTasksStore = defineStore('tasks', () => {
   const categories = ref<TaskCategory[]>(initialState.categories)
   const tasks = ref<Task[]>(initialState.tasks)
   let lastStructuredSyncSnapshot: string | null = null
-  const universityTasks = computed(() => tasks.value.filter((task) => task.category === 'Uni'))
-  const generalTasks = computed(() => tasks.value.filter((task) => task.category === 'Geral'))
+  const universityTasks = computed(() =>
+    tasks.value.filter(
+      (task) => task.category === 'Uni' || task.categoryId.endsWith('-university'),
+    ),
+  )
+  const generalTasks = computed(() =>
+    tasks.value.filter(
+      (task) => task.category !== 'Uni' && !task.categoryId.endsWith('-university'),
+    ),
+  )
   const sync = createOfflineSync<TasksState>({
     moduleKey: 'tasks',
     storageKey: STORAGE_KEY,

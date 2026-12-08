@@ -37,6 +37,13 @@ test('dispatches both AI tool actions and rejects unknown actions', async () => 
   assert.equal(workout.statusCode, 405)
   assert.match(workout.body.error, /POST/)
 
+  const tasks = await invoke(aiToolsHandler, {
+    method: 'GET',
+    body: { action: 'plan-personal-tasks' },
+  })
+  assert.equal(tasks.statusCode, 405)
+  assert.match(tasks.body.error, /POST/)
+
   const unknown = await invoke(aiToolsHandler, {
     method: 'POST',
     body: { action: 'unknown' },

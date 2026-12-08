@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { CalendarDays, Check, Pencil, Plus, Trash2, X } from 'lucide-vue-next'
+import { CalendarDays, Check, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-vue-next'
+import { profileSession } from '../../../lib/auth'
 import { useSettingsStore } from '../../settings/stores/useSettingsStore'
 import { useTasksStore, type Task, type TaskCategory } from '../stores/useTasksStore'
 import { filterTasks, type TaskFilter } from '../utils/filterTasks'
 
 const taskStore = useTasksStore()
 const settings = useSettingsStore()
+type TaskArea = 'Uni' | 'Geral'
 const filters: TaskFilter[] = ['Todas', 'Pendentes', 'Para hoje', 'Concluídas']
 const taskFilter = ref<TaskFilter>('Todas')
+const activeArea = ref<TaskArea>('Geral')
 const newCategoryOpen = ref(false)
 const categoryName = ref('')
 const categoryColor = ref('#a3e635')
@@ -20,6 +23,24 @@ const quickTaskTitles = ref<Record<string, string>>({})
 const editingTaskId = ref<string | null>(null)
 const editedTaskTitle = ref('')
 const taskError = ref('')
+const aiContext = ref('')
+const aiLoading = ref(false)
+const aiError = ref('')
+const aiNotice = ref('')
+const aiSuggestions = ref<AiTaskSuggestion[]>([])
+const aiRecommendations = ref<AiTaskRecommendation[]>([])
+
+interface AiTaskSuggestion {
+  title: string
+  priority: 'low' | 'medium' | 'high'
+  reason: string
+}
+
+interface AiTaskRecommendation {
+  taskId: string
+  priority: 'low' | 'medium' | 'high'
+  reason: string
+}
 
 const today = computed(() => {
   const date = new Date()
@@ -28,16 +49,30 @@ const today = computed(() => {
 const visibleCategories = computed(() =>
   [...taskStore.categories].sort((a, b) => a.sortOrder - b.sortOrder),
 )
+function belongsToArea(task: Task, area: TaskArea): boolean {
+  const isUniversityTask = task.category === 'Uni' || task.categoryId.endsWith('-university')
+  return area === 'Uni' ? isUniversityTask : !isUniversityTask
+}
 const visibleTasks = computed(() =>
-  filterTasks(taskStore.tasks, {
+  filterTasks(taskStore.tasks.filter((task) => belongsToArea(task, activeArea.value)), {
     filter: taskFilter.value,
     today: today.value,
   }),
 )
-const pendingCount = computed(() => taskStore.tasks.filter((task) => !task.completed).length)
+const pendingCount = computed(
+  () =>
+    taskStore.tasks.filter(
+      (task) => belongsToArea(task, activeArea.value) && !task.completed,
+    ).length,
+)
+const pendingPersonalTasks = computed(() =>
+  taskStore.tasks.filter((task) => belongsToArea(task, 'Geral') && !task.completed),
+)
 
 function categoryTasks(categoryId: string): Task[] {
-  return taskStore.tasks.filter((task) => task.categoryId === categoryId)
+  return taskStore.tasks.filter(
+    (task) => task.categoryId === categoryId && belongsToArea(task, activeArea.value),
+  )
 }
 
 function tasksForCategory(categoryId: string): Task[] {
@@ -58,6 +93,7 @@ function addTask(category: TaskCategory): void {
     taskStore.addTask({
       title: quickTaskTitles.value[category.id] ?? '',
       categoryId: category.id,
+      category: activeArea.value,
     })
     quickTaskTitles.value[category.id] = ''
   } catch (error) {
@@ -157,6 +193,134 @@ function formatDueDate(date: string): string {
 function isOverdue(task: Task): boolean {
   return !task.completed && Boolean(task.dueDate && task.dueDate < today.value)
 }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isPriority(value: unknown): value is AiTaskSuggestion['priority'] {
+  return value === 'low' || value === 'medium' || value === 'high'
+}
+
+function isAiTaskSuggestion(value: unknown): value is AiTaskSuggestion {
+  return (
+    isRecord(value) &&
+    typeof value.title === 'string' &&
+    typeof value.reason === 'string' &&
+    isPriority(value.priority)
+  )
+}
+
+function isAiTaskRecommendation(value: unknown): value is AiTaskRecommendation {
+  return (
+    isRecord(value) &&
+    typeof value.taskId === 'string' &&
+    typeof value.reason === 'string' &&
+    isPriority(value.priority)
+  )
+}
+
+async function planPersonalTasks(): Promise<void> {
+  aiError.value = ''
+  aiNotice.value = ''
+  aiSuggestions.value = []
+  aiRecommendations.value = []
+  const context = aiContext.value.trim()
+  if (!context) {
+    aiError.value = 'Diz à IA o que queres organizar antes de pedir sugestões.'
+    return
+  }
+  const sessionProfile = profileSession.value
+  if (!sessionProfile?.accessCode) {
+    aiError.value = 'Inicia sessão para usar a IA nas tarefas.'
+    return
+  }
+
+  aiLoading.value = true
+  try {
+    const response = await fetch('/api/ai-tools', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'plan-personal-tasks',
+        profileSlug: sessionProfile.slug,
+        accessCode: sessionProfile.accessCode,
+        context,
+        existingTasks: pendingPersonalTasks.value.slice(0, 30).map((task) => ({
+          id: task.id,
+          title: task.title,
+          dueDate: task.dueDate,
+          priority: task.priority,
+        })),
+      }),
+    })
+    let result: unknown
+    try {
+      result = await response.json()
+    } catch {
+      throw new Error('O servidor devolveu uma resposta inválida. Tenta novamente.')
+    }
+    if (isRecord(result) && typeof result.error === 'string') throw new Error(result.error)
+    if (
+      !response.ok ||
+      !isRecord(result) ||
+      !Array.isArray(result.suggestions) ||
+      result.suggestions.length !== 3 ||
+      !result.suggestions.every(isAiTaskSuggestion) ||
+      !Array.isArray(result.recommendations) ||
+      !result.recommendations.every(isAiTaskRecommendation)
+    ) {
+      throw new Error('A resposta da IA não contém um plano de tarefas válido.')
+    }
+    aiSuggestions.value = result.suggestions
+    aiRecommendations.value = result.recommendations.filter((recommendation) =>
+      pendingPersonalTasks.value.some((task) => task.id === recommendation.taskId),
+    )
+  } catch (error) {
+    aiError.value =
+      error instanceof TypeError
+        ? 'Sem ligação à internet. Tenta novamente quando estiveres online.'
+        : error instanceof Error
+          ? error.message
+          : 'Não foi possível planear as tarefas.'
+  } finally {
+    aiLoading.value = false
+  }
+}
+
+function addAiSuggestion(suggestion: AiTaskSuggestion): void {
+  const personalCategory =
+    taskStore.categories.find((category) => category.id.endsWith('-personal')) ??
+    taskStore.categories[0]
+  if (!personalCategory) {
+    aiError.value = 'Cria uma categoria pessoal antes de adicionares sugestões.'
+    return
+  }
+  try {
+    taskStore.addTask({
+      title: suggestion.title,
+      categoryId: personalCategory.id,
+      category: 'Geral',
+      priority: suggestion.priority,
+    })
+    aiSuggestions.value = aiSuggestions.value.filter((item) => item !== suggestion)
+    aiNotice.value = 'Tarefa pessoal adicionada.'
+    aiError.value = ''
+  } catch (error) {
+    aiError.value = error instanceof Error ? error.message : 'Não foi possível adicionar a tarefa.'
+  }
+}
+
+function applyAiRecommendation(recommendation: AiTaskRecommendation): void {
+  try {
+    taskStore.updateTask(recommendation.taskId, { priority: recommendation.priority })
+    aiRecommendations.value = aiRecommendations.value.filter((item) => item !== recommendation)
+    aiNotice.value = 'Prioridade atualizada.'
+    aiError.value = ''
+  } catch (error) {
+    aiError.value = error instanceof Error ? error.message : 'Não foi possível atualizar a tarefa.'
+  }
+}
 </script>
 
 <template>
@@ -177,6 +341,113 @@ function isOverdue(task: Task): boolean {
         <Plus :size="17" /> Nova categoria
       </button>
     </header>
+
+    <section aria-label="Área de tarefas" class="flex gap-2">
+      <button
+        v-for="area in ([
+          { key: 'Geral', label: 'Pessoal' },
+          { key: 'Uni', label: 'Universidade' },
+        ] as const)"
+        :key="area.key"
+        type="button"
+        :aria-pressed="activeArea === area.key"
+        class="min-h-11 rounded-full border px-4 py-2 text-sm font-medium"
+        :class="
+          activeArea === area.key
+            ? 'border-lime-300 bg-lime-300 text-zinc-950'
+            : 'border-zinc-800 bg-zinc-900 text-zinc-400'
+        "
+        @click="activeArea = area.key; taskFilter = 'Todas'"
+      >
+        {{ area.label }}
+      </button>
+    </section>
+
+    <section
+      v-if="activeArea === 'Geral'"
+      aria-label="Planeamento pessoal com IA"
+      class="space-y-4 rounded-2xl border border-lime-900/70 bg-zinc-900 p-4"
+    >
+      <div>
+        <h2 class="flex items-center gap-2 text-base font-semibold">
+          <Sparkles :size="17" class="text-lime-300" /> Planeamento pessoal com IA
+        </h2>
+        <p class="mt-1 text-sm text-zinc-400">
+          Conta o que queres organizar. A IA sugere tarefas e prioridades; só adiciona ou altera
+          algo quando confirmares.
+        </p>
+        <p class="mt-1 text-xs text-zinc-500">
+          {{
+            profileSession?.role === 'admin'
+              ? 'As sugestões são personalizadas para ti com as notas do teu perfil admin.'
+              : 'As sugestões são personalizadas para ti com as notas do teu próprio perfil.'
+          }}
+          O contexto, essas notas e os títulos das tarefas pessoais pendentes são enviados à IA.
+        </p>
+      </div>
+      <form class="space-y-3" @submit.prevent="planPersonalTasks">
+        <textarea
+          v-model="aiContext"
+          maxlength="1000"
+          required
+          aria-label="O que queres organizar"
+          placeholder="Ex.: quero criar uma rotina de leitura e tratar de pequenas tarefas de casa"
+          class="min-h-24 w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm outline-none placeholder:text-zinc-600 focus:border-lime-300"
+        />
+        <button
+          type="submit"
+          :disabled="aiLoading"
+          class="inline-flex min-h-11 items-center gap-2 rounded-xl bg-lime-300 px-4 py-2 text-sm font-semibold text-zinc-950 disabled:opacity-60"
+        >
+          <Sparkles :size="16" /> {{ aiLoading ? 'A organizar…' : 'Sugerir e organizar' }}
+        </button>
+      </form>
+      <p v-if="aiError" role="alert" class="text-sm text-red-300">{{ aiError }}</p>
+      <p v-if="aiNotice" role="status" class="text-sm text-lime-300">{{ aiNotice }}</p>
+      <ul v-if="aiSuggestions.length" class="space-y-2">
+        <li
+          v-for="suggestion in aiSuggestions"
+          :key="suggestion.title"
+          class="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3"
+        >
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-medium">{{ suggestion.title }}</p>
+            <p class="mt-1 text-xs text-zinc-400">{{ suggestion.reason }}</p>
+            <p class="mt-1 text-xs text-zinc-500">
+              Prioridade: {{ suggestion.priority === 'high' ? 'Alta' : suggestion.priority === 'medium' ? 'Média' : 'Baixa' }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="min-h-11 rounded-lg border border-lime-900 px-3 py-2 text-xs font-medium text-lime-300"
+            @click="addAiSuggestion(suggestion)"
+          >
+            Adicionar
+          </button>
+        </li>
+      </ul>
+      <ul v-if="aiRecommendations.length" class="space-y-2">
+        <li
+          v-for="recommendation in aiRecommendations"
+          :key="recommendation.taskId"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3"
+        >
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-medium">
+              {{ taskStore.tasks.find((task) => task.id === recommendation.taskId)?.title }}
+            </p>
+            <p class="mt-1 text-xs text-zinc-400">{{ recommendation.reason }}</p>
+          </div>
+          <button
+            type="button"
+            class="min-h-11 rounded-lg border border-lime-900 px-3 py-2 text-xs font-medium text-lime-300"
+            @click="applyAiRecommendation(recommendation)"
+          >
+            Aplicar prioridade
+          </button>
+        </li>
+      </ul>
+    </section>
 
     <form
       v-if="newCategoryOpen"
@@ -215,7 +486,7 @@ function isOverdue(task: Task): boolean {
     <p v-if="taskError" role="alert" class="text-sm text-red-300">{{ taskError }}</p>
 
     <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
-      <p class="text-sm text-zinc-500">Tarefas por fazer</p>
+      <p class="text-sm text-zinc-500">            Tarefas {{ activeArea === 'Uni' ? 'da universidade' : 'pessoais' }} por fazer</p>
       <p class="mt-2 text-2xl font-semibold">{{ pendingCount }}</p>
     </div>
 
