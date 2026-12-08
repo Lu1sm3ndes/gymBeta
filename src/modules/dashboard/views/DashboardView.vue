@@ -173,15 +173,13 @@ const weightTrend = computed(() => {
       const readings = readingsByDate.get(weighIn.date)
       if (readings) readings.push(weighIn.weight)
     }
-    const dailyReadings = [...readingsByDate.values()].flatMap((readings) => {
-      const lastReading = readings[readings.length - 1]
-      return lastReading === undefined ? [] : [lastReading]
-    })
+    const readingsByDay = [...readingsByDate.values()]
+    const readings = readingsByDay.flat()
     return {
-      average: dailyReadings.length
-        ? dailyReadings.reduce((sum, weight) => sum + weight, 0) / dailyReadings.length
+      average: readings.length
+        ? readings.reduce((sum, weight) => sum + weight, 0) / readings.length
         : null,
-      days: dailyReadings.length,
+      days: readingsByDay.filter((dayReadings) => dayReadings.length > 0).length,
     }
   }
 
@@ -730,23 +728,29 @@ function completeTask(id: string, event: Event): void {
               weightTrend.currentAverage === null ? '—' : formatWeight(weightTrend.currentAverage)
             }}
           </strong>
-          <span v-if="weightTrend.currentDays"> · {{ weightTrend.currentDays }}/7 registos</span>
+          <span v-if="weightTrend.currentDays">
+            · {{ weightTrend.currentDays }}/7 dias com registo
+          </span>
         </span>
         <span class="text-zinc-500">
-          Variação:
+          Tendência:
           <strong
             :class="
               weightTrend.weeklyChange === null
                 ? 'text-zinc-400'
-                : weightTrend.weeklyChange <= 0
+                : weightTrend.weeklyChange < 0
                   ? 'text-lime-200'
-                  : 'text-amber-200'
+                  : weightTrend.weeklyChange > 0
+                    ? 'text-amber-200'
+                    : 'text-zinc-200'
             "
           >
             {{
               weightTrend.weeklyChange === null
                 ? 'aguarda 2 semanas'
-                : `${weightTrend.weeklyChange > 0 ? '+' : ''}${weightTrend.weeklyChange.toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg/sem`
+                : weightTrend.weeklyChange === 0
+                  ? 'estável (0,00 kg/sem)'
+                  : `${weightTrend.weeklyChange > 0 ? 'a subir ' : 'a descer '}${weightTrend.weeklyChange > 0 ? '+' : ''}${weightTrend.weeklyChange.toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg/sem`
             }}
           </strong>
         </span>

@@ -65,7 +65,7 @@ const pendingCount = computed(
   () => taskStore.tasks.filter((task) => task.semester === selectedSemester.value && !task.completed).length,
 )
 
-function tasksForCategory(categoryId: string): Task[] {
+function categoryTasks(categoryId: string): Task[] {
   return taskStore.tasks
     .filter((task) => task.categoryId === categoryId && task.semester === selectedSemester.value)
     .filter((task) => {
@@ -75,12 +75,16 @@ function tasksForCategory(categoryId: string): Task[] {
     })
 }
 
+function tasksForCategory(categoryId: string): Task[] {
+  return visibleTasks.value.filter((task) => task.categoryId === categoryId)
+}
+
 function pendingInCategory(categoryId: string): number {
-  return tasksForCategory(categoryId).filter((task) => !task.completed).length
+  return categoryTasks(categoryId).filter((task) => !task.completed).length
 }
 
 function completedInCategory(categoryId: string): number {
-  return tasksForCategory(categoryId).filter((task) => task.completed).length
+  return categoryTasks(categoryId).filter((task) => task.completed).length
 }
 
 function addTask(category: TaskCategory): void {
@@ -353,7 +357,7 @@ function courseGradeSummary(course: Course): string {
               type="button"
               :aria-label="task.completed ? `Reabrir ${task.title}` : `Concluir ${task.title}`"
               :aria-pressed="task.completed"
-              class="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-zinc-600"
+              class="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-zinc-600"
               :class="task.completed ? 'border-lime-300 bg-lime-300 text-zinc-950' : 'text-transparent'"
               @click="taskStore.toggleTask(task.id)"
             >
@@ -396,7 +400,10 @@ function courseGradeSummary(course: Course): string {
             </button>
           </li>
         </ul>
-        <p v-else class="px-4 pb-4 text-sm text-zinc-600">Sem tarefas para este filtro.</p>
+        <p v-else-if="categoryTasks(category.id).length" class="px-4 pb-4 text-sm text-zinc-600">
+          Sem tarefas para este filtro.
+        </p>
+        <p v-else class="px-4 pb-4 text-sm text-zinc-600">Ainda sem tarefas nesta categoria.</p>
       </article>
       <p v-if="!visibleCategories.length" class="rounded-2xl border border-dashed border-zinc-800 p-5 text-sm text-zinc-500">
         Cria uma categoria para começar a organizar as tarefas.

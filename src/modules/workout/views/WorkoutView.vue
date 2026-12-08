@@ -244,6 +244,7 @@ function updateRestTimer(): void {
   if (timerInterval !== undefined) window.clearInterval(timerInterval)
   timerInterval = undefined
   playRestAlert()
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(200)
 }
 
 function pauseRest(): void {
@@ -310,6 +311,16 @@ function lastReferenceFor(
     date: formatDate(session.completedAt),
     sets: exercise.sets.filter((set) => set.completed),
   }
+}
+
+function lastExerciseSummary(exerciseId: string, exerciseName: string): string | null {
+  const sets = lastReferenceFor(exerciseId, exerciseName)?.sets ?? []
+  const lastSet = sets[sets.length - 1]
+  return lastSet ? `${lastSet.weight ?? '—'} kg × ${lastSet.reps ?? '—'}` : null
+}
+
+function restartRest(): void {
+  startRest(selectedRestDuration.value)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -463,7 +474,80 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
 </script>
 
 <template>
-  <section class="space-y-6 bg-zinc-950 text-zinc-100">
+  <section
+    class="space-y-6 bg-zinc-950 text-zinc-100"
+    :class="{ 'pb-32': workout.activeSession }"
+  >
+    <aside
+      v-if="workout.activeSession"
+      aria-label="Cronómetro de descanso"
+      class="fixed inset-x-0 bottom-24 z-40 mx-auto max-w-xl px-3 sm:px-5"
+    >
+      <div
+        class="space-y-2 rounded-2xl border border-zinc-700 bg-zinc-900/95 p-3 shadow-xl shadow-black/40 backdrop-blur"
+        :class="{ 'border-amber-400/60 bg-amber-950/95': restFinished }"
+      >
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-xs font-medium text-zinc-400">
+            {{ restFinished ? 'Descanso terminado' : 'Descanso' }}
+          </span>
+          <span
+            class="font-mono text-2xl font-semibold tabular-nums"
+            :class="restFinished ? 'text-amber-300' : 'text-zinc-100'"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            {{ formatTime(secondsRemaining) }}
+          </span>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex min-w-0 gap-1">
+            <button
+              v-for="preset in restPresets"
+              :key="preset"
+              type="button"
+              class="min-h-11 rounded-lg border px-2 text-xs font-semibold"
+              :class="
+                selectedRestDuration === preset
+                  ? 'border-lime-300 bg-lime-300/10 text-lime-200'
+                  : 'border-zinc-700 text-zinc-400'
+              "
+              @click="startRest(preset)"
+            >
+              {{ preset }}s
+            </button>
+          </div>
+          <div class="flex shrink-0 gap-1">
+            <button
+              v-if="timerRunning"
+              type="button"
+              aria-label="Pausar cronómetro"
+              class="flex h-11 w-11 items-center justify-center rounded-lg bg-zinc-800 text-zinc-100"
+              @click="pauseRest"
+            >
+              <Pause :size="17" />
+            </button>
+            <button
+              v-else
+              type="button"
+              :aria-label="restFinished ? 'Reiniciar cronómetro' : 'Retomar cronómetro'"
+              class="flex h-11 w-11 items-center justify-center rounded-lg bg-lime-300 text-zinc-950"
+              @click="startRest(secondsRemaining || selectedRestDuration)"
+            >
+              <Play :size="17" />
+            </button>
+            <button
+              type="button"
+              aria-label="Reiniciar cronómetro"
+              class="flex h-11 w-11 items-center justify-center rounded-lg border border-zinc-700 text-zinc-300"
+              @click="restartRest"
+            >
+              <RotateCcw :size="17" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </aside>
     <header>
       <p class="text-sm font-medium text-zinc-500">Movimento e consistência</p>
       <h1 class="mt-1 text-3xl font-semibold tracking-tight">Treino</h1>
@@ -561,6 +645,12 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
             {{ exercise.targetSets }} séries · {{ exercise.targetReps }} reps ·
             {{ exercise.restSeconds }}s descanso
           </p>
+          <p
+            v-if="lastExerciseSummary(exercise.exerciseId, exercise.name)"
+            class="mt-1 text-xs text-zinc-500"
+          >
+            Última vez: {{ lastExerciseSummary(exercise.exerciseId, exercise.name) }}
+          </p>
           <p v-if="exercise.technicalNote" class="mt-2 text-sm text-amber-200/80">
             Nota: {{ exercise.technicalNote }}
           </p>
@@ -607,7 +697,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
               autocomplete="off"
               :aria-label="`Peso da série ${index + 1} de ${exercise.name} em kg`"
               placeholder="0"
-              class="min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
+              class="min-h-11 min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
               @input="updateWeight(exercise.exerciseId, set.id, $event)"
             />
             <input
@@ -617,7 +707,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
               autocomplete="off"
               :aria-label="`Repetições da série ${index + 1} de ${exercise.name}`"
               placeholder="0"
-              class="min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
+              class="min-h-11 min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
               @input="updateReps(exercise.exerciseId, set.id, $event)"
             />
             <button
@@ -626,7 +716,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
                 set.completed ? `Desmarcar série ${index + 1}` : `Concluir série ${index + 1}`
               "
               :aria-pressed="set.completed"
-              class="flex h-10 w-10 items-center justify-center rounded-lg border transition"
+              class="flex h-11 w-11 items-center justify-center rounded-lg border transition"
               :class="
                 set.completed
                   ? 'border-lime-300 bg-lime-300 text-zinc-950'
@@ -640,7 +730,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
               type="button"
               :aria-label="`Remover série ${index + 1} de ${exercise.name}`"
               :disabled="exercise.sets.length <= 1"
-              class="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-800 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-30"
+              class="flex h-11 w-11 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-800 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-30"
               @click="workout.removeSet(exercise.exerciseId, set.id)"
             >
               <X :size="15" />
@@ -676,6 +766,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
     </section>
 
     <section
+      v-if="!workout.activeSession"
       aria-labelledby="rest-timer-title"
       class="rounded-3xl border border-zinc-800 bg-zinc-900 p-4 sm:p-5"
       :class="{ 'border-amber-400/60 bg-amber-950/30': restFinished }"
