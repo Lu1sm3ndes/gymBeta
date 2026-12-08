@@ -51,7 +51,16 @@ let timerInterval: number | undefined
 let restEndsAt: number | null = null
 
 function emptyExerciseInput(): ExerciseInput {
-  return { name: '', equipment: '', targetSets: 3, technicalNote: '' }
+  return {
+    name: '',
+    equipment: '',
+    activityType: 'strength',
+    targetSets: 3,
+    targetReps: '8-12',
+    restSeconds: 90,
+    targetDurationMinutes: null,
+    technicalNote: '',
+  }
 }
 
 function showError(error: unknown): void {
@@ -117,7 +126,11 @@ function openEditExercise(exercise: WorkoutExercise): void {
   exerciseForm.value = {
     name: exercise.name,
     equipment: exercise.equipment,
+    activityType: exercise.activityType,
     targetSets: exercise.targetSets,
+    targetReps: exercise.targetReps,
+    restSeconds: exercise.restSeconds,
+    targetDurationMinutes: exercise.targetDurationMinutes,
     technicalNote: exercise.technicalNote,
   }
   exerciseFormOpen.value = true
@@ -153,6 +166,44 @@ function startSession(): void {
   } catch (error) {
     showError(error)
   }
+}
+
+function startCardioSession(): void {
+  errorMessage.value = ''
+  try {
+    workout.startCardioSession()
+    resetRest()
+  } catch (error) {
+    showError(error)
+  }
+}
+
+function updateCardioValue(
+  exerciseId: string,
+  field: 'durationMinutes' | 'distanceKm',
+  event: Event,
+): void {
+  const rawValue = (event.target as HTMLInputElement).value.trim().replace(',', '.')
+  if (rawValue && !/^\d*\.?\d*$/.test(rawValue)) {
+    errorMessage.value =
+      field === 'durationMinutes'
+        ? 'A duração tem de ser um número inteiro de minutos.'
+        : 'A distância tem de ser um número em quilómetros.'
+    return
+  }
+  const value = rawValue ? Number(rawValue) : null
+  if (
+    value !== null &&
+    (!Number.isFinite(value) || (field === 'durationMinutes' && !Number.isInteger(value)))
+  ) {
+    errorMessage.value =
+      field === 'durationMinutes'
+        ? 'A duração tem de ser um número inteiro de minutos.'
+        : 'Indica uma distância válida em quilómetros.'
+    return
+  }
+  errorMessage.value = ''
+  workout.updateCardio(exerciseId, { [field]: value })
 }
 
 function updateWeight(exerciseId: string, setId: string, event: Event): void {
@@ -463,6 +514,12 @@ function completedSetCount(session: WorkoutSession): number {
   )
 }
 
+function completedCardioCount(session: WorkoutSession): number {
+  return session.exercises.filter(
+    (exercise) => exercise.activityType === 'cardio' && exercise.cardioCompleted,
+  ).length
+}
+
 onUnmounted(() => {
   if (timerInterval !== undefined) window.clearInterval(timerInterval)
   window.removeEventListener('focus', refreshRestTimerOnResume)
@@ -474,10 +531,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
 </script>
 
 <template>
-  <section
-    class="space-y-6 bg-zinc-950 text-zinc-100"
-    :class="{ 'pb-32': workout.activeSession }"
-  >
+  <section class="space-y-6 bg-zinc-950 text-zinc-100" :class="{ 'pb-32': workout.activeSession }">
     <aside
       v-if="workout.activeSession"
       aria-label="Cronómetro de descanso"
@@ -640,9 +694,14 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
           <p v-if="exercise.equipment" class="mt-1 text-xs text-zinc-400">
             {{ exercise.equipment }}
           </p>
-          <p class="mt-1 text-xs text-zinc-500">
+          <p v-if="exercise.activityType === 'strength'" class="mt-1 text-xs text-zinc-500">
             {{ exercise.targetSets }} séries · {{ exercise.targetReps }} reps ·
             {{ exercise.restSeconds }}s descanso
+          </p>
+          <p v-else class="mt-1 text-xs text-zinc-500">
+            Cardio<span v-if="exercise.targetDurationMinutes">
+              · objetivo {{ exercise.targetDurationMinutes }} min</span
+            >
           </p>
           <p
             v-if="lastExerciseSummary(exercise.exerciseId, exercise.name)"
@@ -656,7 +715,10 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
         </div>
 
         <div
-          v-if="lastReferenceFor(exercise.exerciseId, exercise.name)"
+          v-if="
+            exercise.activityType === 'strength' &&
+            lastReferenceFor(exercise.exerciseId, exercise.name)
+          "
           class="space-y-2 rounded-xl bg-zinc-900 px-3 py-2 text-xs text-zinc-400"
         >
           <p class="font-medium text-lime-200">
@@ -679,71 +741,118 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
           </button>
         </div>
 
-        <div
-          class="grid grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_2.75rem_2.25rem] items-center gap-2"
-        >
-          <span class="text-[10px] font-semibold uppercase text-zinc-500">Série</span>
-          <span class="text-[10px] font-semibold uppercase text-zinc-500">Peso (kg)</span>
-          <span class="text-[10px] font-semibold uppercase text-zinc-500">Reps</span>
-          <span class="sr-only">Concluída</span>
-          <span class="sr-only">Remover</span>
-          <div v-for="(set, index) in exercise.sets" :key="set.id" class="contents">
-            <span class="text-sm text-zinc-400">{{ index + 1 }}</span>
-            <input
-              :value="set.weight ?? ''"
-              type="text"
-              inputmode="decimal"
-              autocomplete="off"
-              :aria-label="`Peso da série ${index + 1} de ${exercise.name} em kg`"
-              placeholder="0"
-              class="min-h-11 min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
-              @input="updateWeight(exercise.exerciseId, set.id, $event)"
-            />
-            <input
-              :value="set.reps ?? ''"
-              type="text"
-              inputmode="numeric"
-              autocomplete="off"
-              :aria-label="`Repetições da série ${index + 1} de ${exercise.name}`"
-              placeholder="0"
-              class="min-h-11 min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
-              @input="updateReps(exercise.exerciseId, set.id, $event)"
-            />
-            <button
-              type="button"
-              :aria-label="
-                set.completed ? `Desmarcar série ${index + 1}` : `Concluir série ${index + 1}`
-              "
-              :aria-pressed="set.completed"
-              class="flex h-11 w-11 items-center justify-center rounded-lg border transition"
-              :class="
-                set.completed
-                  ? 'border-lime-300 bg-lime-300 text-zinc-950'
-                  : 'border-zinc-700 text-zinc-400 hover:border-lime-300'
-              "
-              @click="toggleSet(exercise, set.id)"
-            >
-              <Check :size="17" />
-            </button>
-            <button
-              type="button"
-              :aria-label="`Remover série ${index + 1} de ${exercise.name}`"
-              :disabled="exercise.sets.length <= 1"
-              class="flex h-11 w-11 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-800 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-30"
-              @click="workout.removeSet(exercise.exerciseId, set.id)"
-            >
-              <X :size="15" />
-            </button>
+        <div v-if="exercise.activityType === 'cardio'" class="space-y-3">
+          <div class="grid grid-cols-2 gap-3">
+            <label class="block space-y-1.5 text-xs">
+              <span class="text-zinc-400">Duração (min)</span>
+              <input
+                :value="exercise.durationMinutes ?? ''"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                aria-label="Duração do cardio em minutos"
+                placeholder="0"
+                class="min-h-11 w-full min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
+                @input="updateCardioValue(exercise.exerciseId, 'durationMinutes', $event)"
+              />
+            </label>
+            <label class="block space-y-1.5 text-xs">
+              <span class="text-zinc-400">Distância (km)</span>
+              <input
+                :value="exercise.distanceKm ?? ''"
+                type="text"
+                inputmode="decimal"
+                autocomplete="off"
+                aria-label="Distância do cardio em quilómetros"
+                placeholder="0,0"
+                class="min-h-11 w-full min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
+                @input="updateCardioValue(exercise.exerciseId, 'distanceKm', $event)"
+              />
+            </label>
           </div>
+          <button
+            type="button"
+            :aria-pressed="exercise.cardioCompleted"
+            class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition"
+            :class="
+              exercise.cardioCompleted
+                ? 'border-lime-300 bg-lime-300 text-zinc-950'
+                : 'border-zinc-700 text-zinc-300 hover:border-lime-300'
+            "
+            @click="workout.toggleCardioCompleted(exercise.exerciseId)"
+          >
+            <Check :size="16" />
+            {{ exercise.cardioCompleted ? 'Cardio concluído' : 'Marcar cardio como concluído' }}
+          </button>
         </div>
 
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 text-xs font-medium text-lime-300 hover:text-lime-200"
-          @click="workout.addSet(exercise.exerciseId)"
-        >
-          <Plus :size="15" /> Adicionar série
-        </button>
+        <template v-else>
+          <div
+            class="grid grid-cols-[1.75rem_minmax(0,1fr)_minmax(0,1fr)_2.75rem_2.75rem] items-center gap-2"
+          >
+            <span class="text-[10px] font-semibold uppercase text-zinc-500">Série</span>
+            <span class="text-[10px] font-semibold uppercase text-zinc-500">Peso (kg)</span>
+            <span class="text-[10px] font-semibold uppercase text-zinc-500">Reps</span>
+            <span class="sr-only">Concluída</span>
+            <span class="sr-only">Remover</span>
+            <div v-for="(set, index) in exercise.sets" :key="set.id" class="contents">
+              <span class="text-sm text-zinc-400">{{ index + 1 }}</span>
+              <input
+                :value="set.weight ?? ''"
+                type="text"
+                inputmode="decimal"
+                autocomplete="off"
+                :aria-label="`Peso da série ${index + 1} de ${exercise.name} em kg`"
+                placeholder="0"
+                class="min-h-11 min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
+                @input="updateWeight(exercise.exerciseId, set.id, $event)"
+              />
+              <input
+                :value="set.reps ?? ''"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                :aria-label="`Repetições da série ${index + 1} de ${exercise.name}`"
+                placeholder="0"
+                class="min-h-11 min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
+                @input="updateReps(exercise.exerciseId, set.id, $event)"
+              />
+              <button
+                type="button"
+                :aria-label="
+                  set.completed ? `Desmarcar série ${index + 1}` : `Concluir série ${index + 1}`
+                "
+                :aria-pressed="set.completed"
+                class="flex h-11 w-11 items-center justify-center rounded-lg border transition"
+                :class="
+                  set.completed
+                    ? 'border-lime-300 bg-lime-300 text-zinc-950'
+                    : 'border-zinc-700 text-zinc-400 hover:border-lime-300'
+                "
+                @click="toggleSet(exercise, set.id)"
+              >
+                <Check :size="17" />
+              </button>
+              <button
+                type="button"
+                :aria-label="`Remover série ${index + 1} de ${exercise.name}`"
+                :disabled="exercise.sets.length <= 1"
+                class="flex h-11 w-11 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-800 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-30"
+                @click="workout.removeSet(exercise.exerciseId, set.id)"
+              >
+                <X :size="15" />
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 text-xs font-medium text-lime-300 hover:text-lime-200"
+            @click="workout.addSet(exercise.exerciseId)"
+          >
+            <Plus :size="15" /> Adicionar série
+          </button>
+        </template>
       </article>
 
       <div class="flex flex-col gap-2 sm:flex-row">
@@ -832,18 +941,28 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
     </section>
 
     <section aria-labelledby="routines-title" class="space-y-3">
-      <div class="flex items-center justify-between">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id="routines-title" class="text-lg font-semibold">Rotinas</h2>
           <p class="mt-0.5 text-xs text-zinc-500">Organiza os exercícios por dia de treino.</p>
         </div>
-        <button
-          type="button"
-          class="flex items-center gap-1.5 rounded-full bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700"
-          @click="openCreateRoutine"
-        >
-          <Plus :size="15" /> Nova rotina
-        </button>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            :disabled="Boolean(workout.activeSession)"
+            class="flex min-h-11 items-center gap-1.5 rounded-full border border-zinc-700 px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+            @click="startCardioSession"
+          >
+            <Play :size="14" /> Cardio livre
+          </button>
+          <button
+            type="button"
+            class="flex min-h-11 items-center gap-1.5 rounded-full bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700"
+            @click="openCreateRoutine"
+          >
+            <Plus :size="15" /> Nova rotina
+          </button>
+        </div>
       </div>
 
       <form
@@ -939,6 +1058,16 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
           </h4>
           <form class="space-y-3" @submit.prevent="saveExercise">
             <label class="block space-y-1.5 text-sm">
+              <span class="text-zinc-300">Tipo de atividade</span>
+              <select
+                v-model="exerciseForm.activityType"
+                class="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2.5 outline-none focus:border-lime-300"
+              >
+                <option value="strength">Força</option>
+                <option value="cardio">Cardio</option>
+              </select>
+            </label>
+            <label class="block space-y-1.5 text-sm">
               <span class="text-zinc-300">Nome do exercício</span>
               <input
                 v-model="exerciseForm.name"
@@ -959,7 +1088,10 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
                 class="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2.5 outline-none focus:border-lime-300"
               />
             </label>
-            <label class="block max-w-40 space-y-1.5 text-sm">
+            <label
+              v-if="exerciseForm.activityType === 'strength'"
+              class="block max-w-40 space-y-1.5 text-sm"
+            >
               <span class="text-zinc-300">Séries alvo</span>
               <input
                 v-model.number="exerciseForm.targetSets"
@@ -967,6 +1099,40 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
                 min="1"
                 max="20"
                 required
+                class="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2.5 outline-none focus:border-lime-300"
+              />
+            </label>
+            <div v-if="exerciseForm.activityType === 'strength'" class="grid grid-cols-2 gap-3">
+              <label class="block space-y-1.5 text-sm">
+                <span class="text-zinc-300">Repetições alvo</span>
+                <input
+                  v-model="exerciseForm.targetReps"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="5"
+                  placeholder="8-12"
+                  class="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2.5 outline-none focus:border-lime-300"
+                />
+              </label>
+              <label class="block space-y-1.5 text-sm">
+                <span class="text-zinc-300">Descanso (seg)</span>
+                <input
+                  v-model.number="exerciseForm.restSeconds"
+                  type="number"
+                  min="30"
+                  max="300"
+                  class="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2.5 outline-none focus:border-lime-300"
+                />
+              </label>
+            </div>
+            <label v-else class="block max-w-48 space-y-1.5 text-sm">
+              <span class="text-zinc-300">Duração alvo (min)</span>
+              <input
+                v-model.number="exerciseForm.targetDurationMinutes"
+                type="number"
+                min="1"
+                max="1440"
+                placeholder="Opcional"
                 class="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2.5 outline-none focus:border-lime-300"
               />
             </label>
@@ -1006,10 +1172,15 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
           >
             <div class="min-w-0">
               <h4 class="font-medium">{{ exercise.name }}</h4>
-              <p class="mt-1 text-xs text-zinc-400">
+              <p v-if="exercise.activityType === 'strength'" class="mt-1 text-xs text-zinc-400">
                 {{ exercise.targetSets }} séries · {{ exercise.targetReps }} reps ·
                 {{ exercise.restSeconds }}s descanso
                 <span v-if="exercise.equipment"> · {{ exercise.equipment }}</span>
+              </p>
+              <p v-else class="mt-1 text-xs text-zinc-400">
+                Cardio<span v-if="exercise.targetDurationMinutes">
+                  · objetivo {{ exercise.targetDurationMinutes }} min</span
+                ><span v-if="exercise.equipment"> · {{ exercise.equipment }}</span>
               </p>
               <p v-if="exercise.technicalNote" class="mt-2 text-sm text-amber-200/80">
                 {{ exercise.technicalNote }}
@@ -1109,19 +1280,34 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
             </span>
           </div>
           <p class="mt-3 text-xs text-zinc-500">
-            {{ session.exercises.length }} exercícios · {{ completedSetCount(session) }} séries
-            concluídas
+            {{ session.exercises.length }} atividades · {{ completedSetCount(session) }} séries
+            concluídas<span v-if="completedCardioCount(session)">
+              · {{ completedCardioCount(session) }} atividades de cardio concluídas</span
+            >
           </p>
           <div class="mt-3 space-y-2 border-t border-zinc-800 pt-3">
             <div v-for="exercise in session.exercises" :key="exercise.exerciseId" class="text-xs">
               <p class="font-medium text-zinc-300">{{ exercise.name }}</p>
-              <p class="mt-0.5 text-zinc-500">
+              <p v-if="exercise.activityType === 'strength'" class="mt-0.5 text-zinc-500">
                 {{
                   exercise.sets
                     .filter((set) => set.completed)
                     .map((set) => `${set.weight ?? '—'} kg × ${set.reps ?? '—'}`)
                     .join(' · ') || 'Sem séries concluídas'
                 }}
+              </p>
+              <p v-else class="mt-0.5 text-zinc-500">
+                <span v-if="exercise.durationMinutes !== null"
+                  >{{ exercise.durationMinutes }} min</span
+                >
+                <span v-if="exercise.distanceKm !== null">
+                  <span v-if="exercise.durationMinutes !== null"> · </span>
+                  {{ exercise.distanceKm }} km
+                </span>
+                <span v-if="!exercise.cardioCompleted"> · Não concluído</span>
+                <span v-else-if="exercise.durationMinutes === null && exercise.distanceKm === null">
+                  Cardio concluído
+                </span>
               </p>
             </div>
           </div>

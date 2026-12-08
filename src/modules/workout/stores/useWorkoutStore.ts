@@ -8,9 +8,11 @@ export interface WorkoutExercise {
   id: string
   name: string
   equipment: string
+  activityType: 'strength' | 'cardio'
   targetSets: number
   targetReps: string
   restSeconds: number
+  targetDurationMinutes: number | null
   technicalNote: string
 }
 
@@ -32,16 +34,21 @@ export interface SessionExercise {
   exerciseId: string
   name: string
   equipment: string
+  activityType: 'strength' | 'cardio'
   targetSets: number
   targetReps: string
   restSeconds: number
+  targetDurationMinutes: number | null
+  durationMinutes: number | null
+  distanceKm: number | null
+  cardioCompleted: boolean
   technicalNote: string
   sets: WorkoutSet[]
 }
 
 export interface WorkoutSession {
   id: string
-  routineId: string
+  routineId: string | null
   routineName: string
   startedAt: number
   completedAt: number | null
@@ -51,15 +58,22 @@ export interface WorkoutSession {
 export interface ExerciseInput {
   name: string
   equipment: string
+  activityType?: 'strength' | 'cardio'
   targetSets: number
   targetReps?: string
   restSeconds?: number
+  targetDurationMinutes?: number | null
   technicalNote: string
 }
 
-interface ValidatedExerciseInput extends ExerciseInput {
+interface ValidatedExerciseInput extends Omit<
+  ExerciseInput,
+  'activityType' | 'targetReps' | 'restSeconds' | 'targetDurationMinutes'
+> {
+  activityType: 'strength' | 'cardio'
   targetReps: string
   restSeconds: number
+  targetDurationMinutes: number | null
 }
 
 export interface WorkoutPlanDayInput {
@@ -93,21 +107,28 @@ function isNonNegativeNumber(value: unknown): value is number {
 }
 
 function normalizeExercise(value: unknown): WorkoutExercise | null {
+  const activityType = isRecord(value) ? (value.activityType ?? 'strength') : undefined
   const targetReps = isRecord(value) ? (value.targetReps ?? '8-12') : undefined
   const restSeconds = isRecord(value) ? (value.restSeconds ?? 90) : undefined
+  const targetDurationMinutes = isRecord(value) ? (value.targetDurationMinutes ?? null) : undefined
   if (
     !isRecord(value) ||
     typeof value.id !== 'string' ||
     typeof value.name !== 'string' ||
     !value.name.trim() ||
     typeof value.equipment !== 'string' ||
+    (activityType !== 'strength' && activityType !== 'cardio') ||
     !Number.isInteger(value.targetSets) ||
     (value.targetSets as number) < 1 ||
     typeof targetReps !== 'string' ||
-    !/^\d{1,2}-\d{1,2}$/.test(targetReps) ||
+    (activityType === 'strength' && !/^\d{1,2}-\d{1,2}$/.test(targetReps)) ||
     !Number.isInteger(restSeconds) ||
-    (restSeconds as number) < 30 ||
+    (restSeconds as number) < (activityType === 'cardio' ? 0 : 30) ||
     (restSeconds as number) > 300 ||
+    (targetDurationMinutes !== null &&
+      (!Number.isInteger(targetDurationMinutes) ||
+        (targetDurationMinutes as number) < 1 ||
+        (targetDurationMinutes as number) > 1440)) ||
     typeof value.technicalNote !== 'string'
   ) {
     return null
@@ -117,9 +138,11 @@ function normalizeExercise(value: unknown): WorkoutExercise | null {
     id: value.id,
     name: value.name,
     equipment: value.equipment,
+    activityType,
     targetSets: value.targetSets as number,
     targetReps,
     restSeconds: restSeconds as number,
+    targetDurationMinutes: targetDurationMinutes as number | null,
     technicalNote: value.technicalNote,
   }
 }
@@ -170,21 +193,37 @@ function normalizeSet(value: unknown): WorkoutSet | null {
 }
 
 function normalizeSessionExercise(value: unknown): SessionExercise | null {
+  const activityType = isRecord(value) ? (value.activityType ?? 'strength') : undefined
   const targetSets = isRecord(value) ? (value.targetSets ?? 3) : undefined
   const targetReps = isRecord(value) ? (value.targetReps ?? '8-12') : undefined
   const restSeconds = isRecord(value) ? (value.restSeconds ?? 90) : undefined
+  const targetDurationMinutes = isRecord(value) ? (value.targetDurationMinutes ?? null) : undefined
+  const durationMinutes = isRecord(value) ? (value.durationMinutes ?? null) : undefined
+  const distanceKm = isRecord(value) ? (value.distanceKm ?? null) : undefined
+  const cardioCompleted = isRecord(value) ? (value.cardioCompleted ?? false) : undefined
   if (
     !isRecord(value) ||
     typeof value.exerciseId !== 'string' ||
     typeof value.name !== 'string' ||
     typeof value.equipment !== 'string' ||
+    (activityType !== 'strength' && activityType !== 'cardio') ||
     !Number.isInteger(targetSets) ||
     (targetSets as number) < 1 ||
     typeof targetReps !== 'string' ||
-    !/^\d{1,2}-\d{1,2}$/.test(targetReps) ||
+    (activityType === 'strength' && !/^\d{1,2}-\d{1,2}$/.test(targetReps)) ||
     !Number.isInteger(restSeconds) ||
-    (restSeconds as number) < 30 ||
+    (restSeconds as number) < (activityType === 'cardio' ? 0 : 30) ||
     (restSeconds as number) > 300 ||
+    (targetDurationMinutes !== null &&
+      (!Number.isInteger(targetDurationMinutes) ||
+        (targetDurationMinutes as number) < 1 ||
+        (targetDurationMinutes as number) > 1440)) ||
+    (durationMinutes !== null &&
+      (!Number.isInteger(durationMinutes) ||
+        (durationMinutes as number) < 0 ||
+        (durationMinutes as number) > 1440)) ||
+    (distanceKm !== null && !isNonNegativeNumber(distanceKm)) ||
+    typeof cardioCompleted !== 'boolean' ||
     typeof value.technicalNote !== 'string' ||
     !Array.isArray(value.sets)
   ) {
@@ -198,9 +237,14 @@ function normalizeSessionExercise(value: unknown): SessionExercise | null {
     exerciseId: value.exerciseId,
     name: value.name,
     equipment: value.equipment,
+    activityType,
     targetSets: targetSets as number,
     targetReps,
     restSeconds: restSeconds as number,
+    targetDurationMinutes: targetDurationMinutes as number | null,
+    durationMinutes: durationMinutes as number | null,
+    distanceKm: distanceKm as number | null,
+    cardioCompleted,
     technicalNote: value.technicalNote,
     sets: sets.filter((set): set is WorkoutSet => set !== null),
   }
@@ -210,7 +254,7 @@ function normalizeSession(value: unknown): WorkoutSession | null {
   if (
     !isRecord(value) ||
     typeof value.id !== 'string' ||
-    typeof value.routineId !== 'string' ||
+    (value.routineId !== null && typeof value.routineId !== 'string') ||
     typeof value.routineName !== 'string' ||
     typeof value.startedAt !== 'number' ||
     !Number.isFinite(value.startedAt) ||
@@ -299,6 +343,31 @@ function loadWorkout(): WorkoutState {
 function validateExerciseInput(input: ExerciseInput): ValidatedExerciseInput {
   const name = input.name.trim()
   if (!name) throw new Error('O nome do exercício é obrigatório.')
+  const activityType = input.activityType ?? 'strength'
+  if (activityType !== 'strength' && activityType !== 'cardio') {
+    throw new Error('Seleciona um tipo de exercício válido.')
+  }
+  const targetDurationMinutes = input.targetDurationMinutes ?? null
+  if (
+    targetDurationMinutes !== null &&
+    (!Number.isInteger(targetDurationMinutes) ||
+      targetDurationMinutes < 1 ||
+      targetDurationMinutes > 1440)
+  ) {
+    throw new Error('A duração alvo tem de estar entre 1 e 1440 minutos.')
+  }
+  if (activityType === 'cardio') {
+    return {
+      name,
+      equipment: input.equipment.trim(),
+      activityType,
+      targetSets: 1,
+      targetReps: '0-0',
+      restSeconds: 0,
+      targetDurationMinutes,
+      technicalNote: input.technicalNote.trim(),
+    }
+  }
   if (!Number.isInteger(input.targetSets) || input.targetSets < 1 || input.targetSets > 20) {
     throw new Error('Indica entre 1 e 20 séries alvo.')
   }
@@ -320,9 +389,11 @@ function validateExerciseInput(input: ExerciseInput): ValidatedExerciseInput {
   return {
     name,
     equipment: input.equipment.trim(),
+    activityType,
     targetSets: input.targetSets,
     targetReps,
     restSeconds,
+    targetDurationMinutes: null,
     technicalNote: input.technicalNote.trim(),
   }
 }
@@ -512,19 +583,92 @@ export const useWorkoutStore = defineStore('workout', () => {
         exerciseId: exercise.id,
         name: exercise.name,
         equipment: exercise.equipment,
+        activityType: exercise.activityType,
         targetSets: exercise.targetSets,
         targetReps: exercise.targetReps,
         restSeconds: exercise.restSeconds,
+        targetDurationMinutes: exercise.targetDurationMinutes,
+        durationMinutes: null,
+        distanceKm: null,
+        cardioCompleted: false,
         technicalNote: exercise.technicalNote,
-        sets: Array.from({ length: exercise.targetSets }, () => ({
-          id: createId(),
-          weight: null,
-          reps: null,
-          completed: false,
-        })),
+        sets:
+          exercise.activityType === 'strength'
+            ? Array.from({ length: exercise.targetSets }, () => ({
+                id: createId(),
+                weight: null,
+                reps: null,
+                completed: false,
+              }))
+            : [],
       })),
     }
     selectedRoutineId.value = routine.id
+  }
+
+  function startCardioSession(): void {
+    if (activeSession.value)
+      throw new Error('Termina ou descarta a sessão atual antes de iniciar outra.')
+    activeSession.value = {
+      id: createId(),
+      routineId: null,
+      routineName: 'Cardio livre',
+      startedAt: Date.now(),
+      completedAt: null,
+      exercises: [
+        {
+          exerciseId: createId(),
+          name: 'Cardio',
+          equipment: '',
+          activityType: 'cardio',
+          targetSets: 1,
+          targetReps: '0-0',
+          restSeconds: 0,
+          targetDurationMinutes: null,
+          durationMinutes: null,
+          distanceKm: null,
+          cardioCompleted: false,
+          technicalNote: '',
+          sets: [],
+        },
+      ],
+    }
+  }
+
+  function updateCardio(
+    exerciseId: string,
+    updates: { durationMinutes?: number | null; distanceKm?: number | null },
+  ): void {
+    const exercise = activeSession.value?.exercises.find((item) => item.exerciseId === exerciseId)
+    if (!exercise || exercise.activityType !== 'cardio') {
+      throw new Error('A atividade de cardio selecionada já não existe.')
+    }
+    if (
+      updates.durationMinutes !== undefined &&
+      updates.durationMinutes !== null &&
+      (!Number.isInteger(updates.durationMinutes) ||
+        updates.durationMinutes < 0 ||
+        updates.durationMinutes > 1440)
+    ) {
+      throw new Error('A duração tem de estar entre 0 e 1440 minutos.')
+    }
+    if (
+      updates.distanceKm !== undefined &&
+      updates.distanceKm !== null &&
+      !isNonNegativeNumber(updates.distanceKm)
+    ) {
+      throw new Error('A distância tem de ser um número não negativo.')
+    }
+    if (updates.durationMinutes !== undefined) exercise.durationMinutes = updates.durationMinutes
+    if (updates.distanceKm !== undefined) exercise.distanceKm = updates.distanceKm
+  }
+
+  function toggleCardioCompleted(exerciseId: string): void {
+    const exercise = activeSession.value?.exercises.find((item) => item.exerciseId === exerciseId)
+    if (!exercise || exercise.activityType !== 'cardio') {
+      throw new Error('A atividade de cardio selecionada já não existe.')
+    }
+    exercise.cardioCompleted = !exercise.cardioCompleted
   }
 
   function updateSet(
@@ -601,12 +745,13 @@ export const useWorkoutStore = defineStore('workout', () => {
         .filter((session) => session.completedAt !== null)
         .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
         .find((session) =>
-          session.exercises.some(
-            (exercise) =>
-              (exercise.exerciseId === exerciseId ||
-                (normalizedName !== undefined &&
-                  exercise.name.trim().toLocaleLowerCase('pt-PT') === normalizedName)) &&
-              exercise.sets.some((set) => set.completed),
+          session.exercises.some((exercise) =>
+            (exercise.exerciseId === exerciseId ||
+              (normalizedName !== undefined &&
+                exercise.name.trim().toLocaleLowerCase('pt-PT') === normalizedName)) &&
+            exercise.activityType === 'cardio'
+              ? exercise.cardioCompleted
+              : exercise.sets.some((set) => set.completed),
           ),
         ) ?? null
     )
@@ -661,6 +806,9 @@ export const useWorkoutStore = defineStore('workout', () => {
     updateExercise,
     removeExercise,
     startSession,
+    startCardioSession,
+    updateCardio,
+    toggleCardioCompleted,
     updateSet,
     toggleSetCompleted,
     finishSession,
