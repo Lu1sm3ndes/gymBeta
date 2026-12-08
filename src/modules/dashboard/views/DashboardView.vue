@@ -376,7 +376,7 @@ async function applyCalorieAdjustment(): Promise<void> {
   isApplyingCalorieAdjustment.value = true
   calorieAdjustmentError.value = ''
   try {
-    const response = await fetch('/api/update-profile-goals', {
+    const response = await fetch('/api/profile?action=update-profile-goals', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

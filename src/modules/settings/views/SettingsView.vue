@@ -118,7 +118,7 @@ async function requestAdminUsers(
 ): Promise<unknown> {
   const token = authSession.value?.access_token
   if (!token) throw new Error('A sessão expirou. Inicia sessão novamente.')
-  const response = await fetch('/api/admin-users', {
+  const response = await fetch('/api/profile?action=admin-users', {
     method,
     headers: {
       Authorization: `Bearer ${token}`,

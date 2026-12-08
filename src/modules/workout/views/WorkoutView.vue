@@ -390,10 +390,11 @@ async function generateWorkoutPlan(): Promise<void> {
 
   isGeneratingPlan.value = true
   try {
-    const response = await fetch('/api/generate-workout', {
+    const response = await fetch('/api/ai-tools', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        action: 'generate-workout',
         profileSlug: sessionProfile.slug,
         accessCode: sessionProfile.accessCode,
         objective: planObjective.value.trim(),

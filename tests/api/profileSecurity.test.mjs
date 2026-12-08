@@ -6,7 +6,7 @@ import {
   isValidProfileSessionToken,
   normalizeProfileSlug,
   verifyAccessCode,
-} from './profileSecurity.ts'
+} from '../../src/server/profileSecurity.ts'
 
 const profile = {
   profile_slug: 'luis',

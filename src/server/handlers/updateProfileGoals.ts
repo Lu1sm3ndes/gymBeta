@@ -1,4 +1,4 @@
-import { authorizeAiRequest } from './aiAccess.ts'
+import { authorizeAiRequest } from '../aiAccess.ts'
 
 interface ApiRequest {
   method?: string

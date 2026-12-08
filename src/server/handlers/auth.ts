@@ -8,7 +8,7 @@ import {
   PROFILE_EMAIL_DOMAIN,
   verifyAccessCode,
   type PrivateProfile,
-} from './profileSecurity.ts'
+} from '../profileSecurity.ts'
 
 interface ApiRequest {
   method?: string

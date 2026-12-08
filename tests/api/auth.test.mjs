@@ -2,8 +2,11 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import test from 'node:test'
-import handler from './auth.ts'
-import { hashAccessCode, isValidProfileSessionToken } from './profileSecurity.ts'
+import handler from '../../src/server/handlers/auth.ts'
+import {
+  hashAccessCode,
+  isValidProfileSessionToken,
+} from '../../src/server/profileSecurity.ts'
 
 test('authenticates a normalized name without exposing the stored access code', async () => {
   const savedUrl = process.env.SUPABASE_URL

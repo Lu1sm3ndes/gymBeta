@@ -3,6 +3,7 @@
   "extends": "@tsconfig/node24/tsconfig.json",
   "include": [
     "api/**/*.ts",
+    "src/server/**/*.ts",
     "vite.config.*",
     "vitest.config.*",
     "cypress.config.*",

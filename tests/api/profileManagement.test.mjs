@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import test from 'node:test'
-import { createProfileManagementHandler } from './profileManagement.ts'
+import { createProfileManagementHandler } from '../../src/server/profileManagement.ts'
 
 function createStore(overrides = {}) {
   const calls = []
@@ -195,7 +195,7 @@ test('serves all CRUD operations over HTTP with successful authorized responses'
   await once(server, 'listening')
   const address = server.address()
   assert.ok(address && typeof address === 'object')
-  const endpoint = `http://127.0.0.1:${address.port}/api/profiles`
+  const endpoint = `http://127.0.0.1:${address.port}/api/profile?action=admin-users`
 
   try {
     const cases = [
@@ -386,31 +386,40 @@ test('serverless route protects profile CRUD against a local Supabase-compatible
 
   let handler
   try {
-    handler = (await import('./profiles.ts')).default
+    handler = (await import('../../api/profile.ts')).default
     const api = createServer(async (req, res) => {
       let rawBody = ''
       for await (const chunk of req) rawBody += chunk
       const body = rawBody ? JSON.parse(rawBody) : undefined
-      await handler({ method: req.method, headers: req.headers, body }, {
-        status(code) {
-          res.statusCode = code
-          return this
+      const url = new URL(req.url, 'http://127.0.0.1')
+      await handler(
+        {
+          method: req.method,
+          headers: req.headers,
+          body,
+          query: Object.fromEntries(url.searchParams.entries()),
         },
-        setHeader(name, value) {
-          res.setHeader(name, value)
+        {
+          status(code) {
+            res.statusCode = code
+            return this
+          },
+          setHeader(name, value) {
+            res.setHeader(name, value)
+          },
+          json(value) {
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify(value))
+          },
         },
-        json(value) {
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify(value))
-        },
-      })
+      )
     })
 
     api.listen(0, '127.0.0.1')
     await once(api, 'listening')
     const apiAddress = api.address()
     assert.ok(apiAddress && typeof apiAddress === 'object')
-    const endpoint = `http://127.0.0.1:${apiAddress.port}/api/profiles`
+    const endpoint = `http://127.0.0.1:${apiAddress.port}/api/profile?action=admin-users`
     try {
       const publicResponse = await fetch(endpoint)
       assert.equal(publicResponse.status, 401)

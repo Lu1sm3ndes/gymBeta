@@ -284,10 +284,11 @@ async function suggestMeals(): Promise<void> {
 
   suggestionLoading.value = true
   try {
-    const response = await fetch('/api/suggest-meal', {
+    const response = await fetch('/api/ai-tools', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        action: 'suggest-meal',
         profileSlug: sessionProfile.slug,
         accessCode: sessionProfile.accessCode,
         mealType: selectedMeal.value,

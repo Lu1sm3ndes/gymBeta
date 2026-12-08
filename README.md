@@ -63,7 +63,7 @@ Passwords for profiles created in Settings are hashed in `profiles.access_code`
 and are also used to create their Supabase Auth credentials. The frontend stores
 the signed API session token, not the password. Admin access is checked against
 the profile's server-side `role`; an authenticated `user` cannot access
-`/api/admin-users`.
+`/api/profile?action=admin-users`.
 
 ## AI Meal Estimation
 

@@ -149,7 +149,7 @@ function profileFromApi(value: unknown, accessCode: string): ProfileSession | nu
 }
 
 async function restoreProfileFromApi(session: Session): Promise<void> {
-  const response = await fetch('/api/auth', {
+  const response = await fetch('/api/profile?action=auth', {
     headers: { Authorization: `Bearer ${session.access_token}` },
     cache: 'no-store',
   })
@@ -216,7 +216,7 @@ export function initializeAuth(): Promise<void> {
 export async function signInWithName(name: string, password: string): Promise<void> {
   if (!supabase) throw new Error('A autenticação não está configurada neste ambiente.')
 
-  const response = await fetch('/api/auth', {
+  const response = await fetch('/api/profile?action=auth', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, accessCode: password }),

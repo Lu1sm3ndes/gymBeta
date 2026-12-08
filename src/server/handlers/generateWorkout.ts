@@ -1,4 +1,4 @@
-import { authorizeAiRequest, consumeDailyAiQuota } from './aiAccess.ts'
+import { authorizeAiRequest, consumeDailyAiQuota } from '../aiAccess.ts'
 
 interface ApiRequest {
   method?: string
