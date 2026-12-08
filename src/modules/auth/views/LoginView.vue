@@ -33,8 +33,13 @@ async function submitLogin(): Promise<void> {
   isSubmitting.value = true
   try {
     await signInWithName(name.value, password.value)
-  } catch {
-    errorMessage.value = 'Não foi possível iniciar sessão. Confirma o nome e a palavra-passe.'
+  } catch (error) {
+    errorMessage.value =
+      error instanceof TypeError
+        ? 'Não foi possível ligar ao serviço de autenticação. Tenta novamente mais tarde.'
+        : error instanceof Error
+          ? error.message
+          : 'Não foi possível iniciar sessão.'
   } finally {
     isSubmitting.value = false
   }
