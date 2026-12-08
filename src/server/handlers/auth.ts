@@ -8,7 +8,7 @@ import {
   PROFILE_EMAIL_DOMAIN,
   verifyAccessCode,
   type PrivateProfile,
-} from '../profileSecurity.ts'
+} from '../profileSecurity.js'
 
 interface ApiRequest {
   method?: string
@@ -71,7 +71,7 @@ async function synchronizeAuthAccount(
       const users = await client.auth.admin.listUsers({ page: 1, perPage: 1000 })
       if (users.error) throw users.error
       const existing = users.data.users.find(
-        (user) =>
+        (user: User) =>
           user.email?.toLocaleLowerCase('en-US') ===
           `${profile.profile_slug}@${PROFILE_EMAIL_DOMAIN}`,
       )

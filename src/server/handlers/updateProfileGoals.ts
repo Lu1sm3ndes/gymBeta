@@ -1,4 +1,4 @@
-import { authorizeAiRequest } from '../aiAccess'
+import { authorizeAiRequest } from '../aiAccess.js'
 
 interface ApiRequest {
   method?: string

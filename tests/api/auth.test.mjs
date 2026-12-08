@@ -2,11 +2,14 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import test from 'node:test'
-import handler from '../../src/server/handlers/auth.ts'
+import { createJiti } from 'jiti'
 import {
   hashAccessCode,
   isValidProfileSessionToken,
 } from '../../src/server/profileSecurity.ts'
+
+const jiti = createJiti(import.meta.url)
+const { default: handler } = await jiti.import('../../src/server/handlers/auth.ts')
 
 test('authenticates a normalized name without exposing the stored access code', async () => {
   const savedUrl = process.env.SUPABASE_URL

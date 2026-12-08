@@ -1,6 +1,6 @@
-import authHandler from '../src/server/handlers/auth.ts'
-import profilesHandler from '../src/server/handlers/profiles.ts'
-import updateProfileGoalsHandler from '../src/server/handlers/updateProfileGoals.ts'
+import authHandler from '../src/server/handlers/auth.js'
+import profilesHandler from '../src/server/handlers/profiles.js'
+import updateProfileGoalsHandler from '../src/server/handlers/updateProfileGoals.js'
 
 interface ApiRequest {
   method?: string

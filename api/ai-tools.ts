@@ -1,5 +1,5 @@
-import generateWorkoutHandler from '../src/server/handlers/generateWorkout.ts'
-import suggestMealHandler from '../src/server/handlers/suggestMeal.ts'
+import generateWorkoutHandler from '../src/server/handlers/generateWorkout.js'
+import suggestMealHandler from '../src/server/handlers/suggestMeal.js'
 
 interface ApiRequest {
   method?: string

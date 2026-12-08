@@ -4,7 +4,7 @@ import {
   isValidProfileSessionToken,
   verifyAccessCode,
   type PrivateProfile,
-} from './profileSecurity.ts'
+} from './profileSecurity.js'
 
 interface ApiRequest {
   body?: unknown

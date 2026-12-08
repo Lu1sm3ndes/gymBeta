@@ -3,9 +3,9 @@ import {
   createProfileManagementHandler,
   ProfileConflictError,
   ProfileServiceUnavailableError,
-} from '../profileManagement'
-import type { ProfileManagementStore } from '../profileManagement'
-import { hashAccessCode, PROFILE_EMAIL_DOMAIN } from '../profileSecurity'
+} from '../profileManagement.js'
+import type { ProfileManagementStore } from '../profileManagement.js'
+import { hashAccessCode, PROFILE_EMAIL_DOMAIN } from '../profileSecurity.js'
 
 function createProfileStore(): ProfileManagementStore {
   const supabaseUrl = process.env.SUPABASE_URL?.trim() || process.env.VITE_SUPABASE_URL?.trim()
