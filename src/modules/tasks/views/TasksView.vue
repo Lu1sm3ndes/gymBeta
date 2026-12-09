@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { CalendarDays, Check, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-vue-next'
 import { profileSession } from '../../../lib/auth'
 import { useSettingsStore } from '../../settings/stores/useSettingsStore'
 import { useTasksStore, type Task, type TaskCategory } from '../stores/useTasksStore'
-import { filterTasks, type TaskFilter } from '../utils/filterTasks'
+import { filterTasks, filterTasksByArea, type TaskArea, type TaskFilter } from '../utils/filterTasks'
 
 const taskStore = useTasksStore()
 const settings = useSettingsStore()
+const hasUniversityArea = computed(() => profileSession.value?.slug === 'luis')
 const filters: TaskFilter[] = ['Todas', 'Pendentes', 'Para hoje', 'Concluídas']
 const taskFilter = ref<TaskFilter>('Todas')
+const activeArea = ref<TaskArea>('Geral')
 const newCategoryOpen = ref(false)
 const categoryName = ref('')
 const categoryColor = ref('#a3e635')
@@ -18,6 +20,9 @@ const editingCategoryId = ref<string | null>(null)
 const editedCategoryName = ref('')
 const editedCategoryColor = ref('#a3e635')
 const quickTaskTitles = ref<Record<string, string>>({})
+const quickTaskCourseIds = ref<Record<string, string>>({})
+const quickTaskSemesters = ref<Record<string, Task['semester']>>({})
+const semesters: Task['semester'][] = ['1.º Semestre', '2.º Semestre']
 const editingTaskId = ref<string | null>(null)
 const editedTaskTitle = ref('')
 const taskError = ref('')
@@ -27,6 +32,10 @@ const aiError = ref('')
 const aiNotice = ref('')
 const aiSuggestions = ref<AiTaskSuggestion[]>([])
 const aiRecommendations = ref<AiTaskRecommendation[]>([])
+
+watch(hasUniversityArea, (enabled) => {
+  if (!enabled) activeArea.value = 'Geral'
+})
 
 interface AiTaskSuggestion {
   title: string
@@ -48,17 +57,19 @@ const visibleCategories = computed(() =>
   [...taskStore.categories].sort((a, b) => a.sortOrder - b.sortOrder),
 )
 const visibleTasks = computed(() =>
-  filterTasks(taskStore.tasks, {
+  filterTasks(filterTasksByArea(taskStore.tasks, activeArea.value), {
     filter: taskFilter.value,
     today: today.value,
   }),
 )
 const pendingPersonalTasks = computed(() =>
-  taskStore.tasks.filter((task) => !task.completed),
+  taskStore.tasks.filter((task) => task.category === 'Geral' && !task.completed),
 )
 
 function categoryTasks(categoryId: string): Task[] {
-  return taskStore.tasks.filter((task) => task.categoryId === categoryId)
+  return taskStore.tasks.filter(
+    (task) => task.categoryId === categoryId && task.category === activeArea.value,
+  )
 }
 
 function tasksForCategory(categoryId: string): Task[] {
@@ -73,12 +84,42 @@ function completedInCategory(categoryId: string): number {
   return categoryTasks(categoryId).filter((task) => task.completed).length
 }
 
+function coursesForCategory(categoryId: string) {
+  const semester = quickTaskSemesters.value[categoryId] ?? '1.º Semestre'
+  return settings.courses.filter((course) => course.semester === semester)
+}
+
+function updateTaskSemester(categoryId: string, event: Event): void {
+  const input = event.currentTarget
+  if (!(input instanceof HTMLSelectElement)) return
+  const semester = input.value
+  if (semester !== '1.º Semestre' && semester !== '2.º Semestre') return
+  quickTaskSemesters.value[categoryId] = semester
+  if (!coursesForCategory(categoryId).some((course) => course.id === quickTaskCourseIds.value[categoryId])) {
+    quickTaskCourseIds.value[categoryId] = ''
+  }
+}
+
 function addTask(category: TaskCategory): void {
   taskError.value = ''
   try {
+    const universityTask = hasUniversityArea.value && activeArea.value === 'Uni'
+    const semester = quickTaskSemesters.value[category.id] ?? '1.º Semestre'
+    const selectedCourse = universityTask
+      ? settings.courses.find(
+          (course) =>
+            course.id === quickTaskCourseIds.value[category.id] && course.semester === semester,
+        )
+      : undefined
+    if (universityTask && !selectedCourse) {
+      throw new Error('Seleciona a cadeira da tarefa universitária.')
+    }
     taskStore.addTask({
       title: quickTaskTitles.value[category.id] ?? '',
       categoryId: category.id,
+      category: universityTask ? 'Uni' : 'Geral',
+      semester: universityTask ? semester : '1.º Semestre',
+      courseId: universityTask ? (selectedCourse?.id ?? null) : null,
     })
     quickTaskTitles.value[category.id] = ''
   } catch (error) {
@@ -163,6 +204,10 @@ function updateTaskPriority(task: Task, event: Event): void {
 }
 
 function taskCourseLabel(task: Task): string {
+  if (task.category === 'Uni') {
+    const courseName = settings.courses.find((course) => course.id === task.courseId)?.name
+    return [courseName, task.semester].filter(Boolean).join(' · ')
+  }
   return (
     settings.courses.find((course) => course.id === task.courseId)?.name ?? task.tags.join(', ')
   )
@@ -285,6 +330,7 @@ function addAiSuggestion(suggestion: AiTaskSuggestion): void {
     taskStore.addTask({
       title: suggestion.title,
       categoryId: personalCategory.id,
+      category: 'Geral',
       priority: suggestion.priority,
     })
     aiSuggestions.value = aiSuggestions.value.filter((item) => item !== suggestion)
@@ -325,6 +371,31 @@ function applyAiRecommendation(recommendation: AiTaskRecommendation): void {
         <Plus :size="17" /> Nova categoria
       </button>
     </header>
+
+    <section
+      v-if="hasUniversityArea"
+      aria-label="Área de tarefas"
+      class="flex flex-wrap gap-2"
+    >
+      <button
+        v-for="area in ([
+          { key: 'Geral', label: 'Pessoal' },
+          { key: 'Uni', label: 'Universidade' },
+        ] as const)"
+        :key="area.key"
+        type="button"
+        :aria-pressed="activeArea === area.key"
+        class="min-h-11 rounded-full border px-4 py-2 text-sm font-medium"
+        :class="
+          activeArea === area.key
+            ? 'border-lime-300 bg-lime-300 text-zinc-950'
+            : 'border-zinc-800 bg-zinc-900 text-zinc-400'
+        "
+        @click="activeArea = area.key; taskFilter = 'Todas'"
+      >
+        {{ area.label }}
+      </button>
+    </section>
 
     <section
       aria-label="Planeamento pessoal com IA"
@@ -543,22 +614,54 @@ function applyAiRecommendation(recommendation: AiTaskRecommendation): void {
           </div>
         </div>
 
-        <form class="flex gap-2 p-3" @submit.prevent="addTask(category)">
-          <input
-            v-model="quickTaskTitles[category.id]"
-            type="text"
-            maxlength="120"
-            :aria-label="`Adicionar tarefa em ${category.name}`"
-            placeholder="+ Adicionar tarefa..."
-            class="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm outline-none placeholder:text-zinc-600 focus:border-lime-300"
-          />
-          <button
-            type="submit"
-            :aria-label="`Adicionar tarefa em ${category.name}`"
-            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-zinc-800 text-lime-300"
+        <form class="space-y-2 p-3" @submit.prevent="addTask(category)">
+          <div
+            v-if="hasUniversityArea && activeArea === 'Uni'"
+            class="grid min-w-0 gap-2 sm:grid-cols-2"
           >
-            <Plus :size="18" />
-          </button>
+            <select
+              :value="quickTaskSemesters[category.id] ?? '1.º Semestre'"
+              :aria-label="`Semestre da tarefa em ${category.name}`"
+              class="min-h-11 min-w-0 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-300"
+              @change="updateTaskSemester(category.id, $event)"
+            >
+              <option v-for="semester in semesters" :key="semester" :value="semester">
+                {{ semester }}
+              </option>
+            </select>
+            <select
+              v-model="quickTaskCourseIds[category.id]"
+              required
+              :aria-label="`Cadeira da tarefa em ${category.name}`"
+              class="min-h-11 min-w-0 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-300"
+            >
+              <option value="" disabled>Seleciona uma cadeira</option>
+              <option
+                v-for="course in coursesForCategory(category.id)"
+                :key="course.id"
+                :value="course.id"
+              >
+                {{ course.name }}
+              </option>
+            </select>
+          </div>
+          <div class="flex min-w-0 gap-2">
+            <input
+              v-model="quickTaskTitles[category.id]"
+              type="text"
+              maxlength="120"
+              :aria-label="`Adicionar tarefa em ${category.name}`"
+              placeholder="+ Adicionar tarefa..."
+              class="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm outline-none placeholder:text-zinc-600 focus:border-lime-300"
+            />
+            <button
+              type="submit"
+              :aria-label="`Adicionar tarefa em ${category.name}`"
+              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-zinc-800 text-lime-300"
+            >
+              <Plus :size="18" />
+            </button>
+          </div>
         </form>
 
         <ul v-if="tasksForCategory(category.id).length" class="space-y-2 px-3 pb-3">

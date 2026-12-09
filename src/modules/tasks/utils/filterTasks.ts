@@ -1,13 +1,25 @@
 export type TaskFilter = 'Todas' | 'Pendentes' | 'Para hoje' | 'Concluídas'
+export type TaskArea = 'Uni' | 'Geral'
 
 interface FilterableTask {
   completed: boolean
   dueDate: string | null
 }
 
+interface AreaTask {
+  category: TaskArea
+}
+
 interface FilterTasksOptions {
   filter: TaskFilter
   today: string
+}
+
+export function filterTasksByArea<T extends AreaTask>(
+  tasks: readonly T[],
+  area: TaskArea,
+): T[] {
+  return tasks.filter((task) => task.category === area)
 }
 
 export function filterTasks<T extends FilterableTask>(

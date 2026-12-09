@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { filterTasks } from '../../src/modules/tasks/utils/filterTasks.ts'
+import { filterTasks, filterTasksByArea } from '../../src/modules/tasks/utils/filterTasks.ts'
 
 const today = '2026-12-08'
 const tasks = [
@@ -45,4 +45,14 @@ test('shows only incomplete due and overdue tasks in the today filter', () => {
 test('shows tasks across previous semester boundaries', () => {
   assert.deepEqual(applyFilter('Pendentes'), ['overdue', 'due-today', 'other-semester', 'future'])
   assert.deepEqual(applyFilter('Concluídas'), ['completed'])
+})
+
+test('keeps university and general tasks in their selected areas', () => {
+  const areaTasks = [
+    { id: 'personal', category: 'Geral' },
+    { id: 'coursework', category: 'Uni' },
+  ]
+
+  assert.deepEqual(filterTasksByArea(areaTasks, 'Geral').map((task) => task.id), ['personal'])
+  assert.deepEqual(filterTasksByArea(areaTasks, 'Uni').map((task) => task.id), ['coursework'])
 })

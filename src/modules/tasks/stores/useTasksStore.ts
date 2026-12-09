@@ -5,6 +5,7 @@ import { createOfflineSync } from '../../../lib/offlineSync'
 import { getProfileStorageKey } from '../../../lib/profileData'
 import { currentProfileSlug } from '../../../lib/auth'
 import { supabase } from '../../../lib/supabase'
+import type { TaskArea } from '../utils/filterTasks'
 
 export type TaskPriority = 'low' | 'medium' | 'high'
 
@@ -20,6 +21,8 @@ export interface Task {
   id: string
   categoryId: string
   title: string
+  category: TaskArea
+  semester: '1.º Semestre' | '2.º Semestre'
   courseId: string | null
   tags: string[]
   dueDate: string | null
@@ -30,6 +33,9 @@ export interface Task {
 export interface NewTask {
   title: string
   categoryId: string
+  category: TaskArea
+  semester?: Task['semester']
+  courseId?: string | null
   priority?: TaskPriority | null
 }
 
@@ -125,6 +131,11 @@ function normalizeTask(
     id,
     categoryId,
     title: title.trim(),
+    category: value.category === 'Uni' ? 'Uni' : 'Geral',
+    semester:
+      value.semester === '1.º Semestre' || value.semester === '2.º Semestre'
+        ? value.semester
+        : '1.º Semestre',
     courseId: typeof value.courseId === 'string' ? value.courseId : null,
     tags,
     dueDate: normalizedDueDate?.trim() ? normalizedDueDate : null,
@@ -230,6 +241,8 @@ export const useTasksStore = defineStore('tasks', () => {
           id: task.id,
           category_id: task.categoryId,
           title: task.title,
+          category: task.category,
+          semester: task.semester,
           course_id: task.courseId,
           tags: task.tags,
           due_date: task.dueDate,
@@ -310,7 +323,9 @@ export const useTasksStore = defineStore('tasks', () => {
       id: createId(),
       title,
       categoryId: input.categoryId,
-      courseId: null,
+      category: input.category,
+      semester: input.semester ?? '1.º Semestre',
+      courseId: input.category === 'Uni' ? (input.courseId ?? null) : null,
       tags: [],
       dueDate: null,
       priority: input.priority ?? null,
