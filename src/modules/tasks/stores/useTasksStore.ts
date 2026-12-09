@@ -1,18 +1,15 @@
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
-import type { Semester } from '../../settings/stores/useSettingsStore'
 import { createId } from '../../../utils/createId'
 import { createOfflineSync } from '../../../lib/offlineSync'
 import { getProfileStorageKey } from '../../../lib/profileData'
 import { currentProfileSlug } from '../../../lib/auth'
 import { supabase } from '../../../lib/supabase'
 
-export type TaskKind = 'Uni' | 'Geral'
 export type TaskPriority = 'low' | 'medium' | 'high'
 
 export interface TaskCategory {
   id: string
-  profileSlug: string
   name: string
   color: string
   sortOrder: number
@@ -21,11 +18,8 @@ export interface TaskCategory {
 
 export interface Task {
   id: string
-  profileSlug: string
   categoryId: string
   title: string
-  category: TaskKind
-  semester: Semester
   courseId: string | null
   tags: string[]
   dueDate: string | null
@@ -36,11 +30,6 @@ export interface Task {
 export interface NewTask {
   title: string
   categoryId: string
-  category?: TaskKind
-  semester?: Semester
-  courseId?: string | null
-  tags?: string[]
-  dueDate?: string | null
   priority?: TaskPriority | null
 }
 
@@ -66,7 +55,6 @@ function createDefaultCategories(profileSlug: string | null): TaskCategory[] {
   const createdAt = new Date(0).toISOString()
   return DEFAULT_CATEGORIES.map((category, sortOrder) => ({
     id: `task-category-${profileSlug}-${category.key}`,
-    profileSlug,
     name: category.name,
     color: category.color,
     sortOrder,
@@ -74,7 +62,7 @@ function createDefaultCategories(profileSlug: string | null): TaskCategory[] {
   }))
 }
 
-function normalizeCategory(value: unknown, profileSlug: string): TaskCategory | null {
+function normalizeCategory(value: unknown): TaskCategory | null {
   if (
     !isRecord(value) ||
     typeof value.id !== 'string' ||
@@ -90,7 +78,6 @@ function normalizeCategory(value: unknown, profileSlug: string): TaskCategory | 
   if (typeof sortOrder !== 'number' || !Number.isInteger(sortOrder) || sortOrder < 0) return null
   return {
     id: value.id,
-    profileSlug,
     name: value.name.trim().slice(0, 40),
     color: value.color,
     sortOrder,
@@ -104,7 +91,6 @@ function normalizeCategory(value: unknown, profileSlug: string): TaskCategory | 
 
 function normalizeTask(
   value: unknown,
-  profileSlug: string,
   firstCategoryId: string | undefined,
 ): Task | null {
   if (!isRecord(value)) return null
@@ -137,14 +123,8 @@ function normalizeTask(
 
   return {
     id,
-    profileSlug,
     categoryId,
     title: title.trim(),
-    category: value.category === 'Uni' ? 'Uni' : 'Geral',
-    semester:
-      value.semester === '1.º Semestre' || value.semester === '2.º Semestre'
-        ? value.semester
-        : '1.º Semestre',
     courseId: typeof value.courseId === 'string' ? value.courseId : null,
     tags,
     dueDate: normalizedDueDate?.trim() ? normalizedDueDate : null,
@@ -163,14 +143,14 @@ function normalizeTasksState(value: unknown, profileSlug: string | null): TasksS
     !isLegacyArray && isRecord(value) && Array.isArray(value.categories)
       ? value.categories
       : defaults
-  const categories = sourceCategories.map((category) => normalizeCategory(category, profileSlug))
+  const categories = sourceCategories.map((category) => normalizeCategory(category))
   if (categories.some((category) => category === null)) return null
   const normalizedCategories = (categories as TaskCategory[]).sort(
     (a, b) => a.sortOrder - b.sortOrder,
   )
   const finalCategories = normalizedCategories.length ? normalizedCategories : defaults
   const tasks = (isLegacyArray ? value : (value as { tasks: unknown[] }).tasks).map((task) =>
-    normalizeTask(task, profileSlug, finalCategories[0]?.id),
+    normalizeTask(task, finalCategories[0]?.id),
   )
   if (
     tasks.some((task) => task === null || !finalCategories.some((category) => category.id === task.categoryId))
@@ -250,8 +230,6 @@ export const useTasksStore = defineStore('tasks', () => {
           id: task.id,
           category_id: task.categoryId,
           title: task.title,
-          category: task.category,
-          semester: task.semester,
           course_id: task.courseId,
           tags: task.tags,
           due_date: task.dueDate,
@@ -283,7 +261,6 @@ export const useTasksStore = defineStore('tasks', () => {
     }
     const category: TaskCategory = {
       id: createId(),
-      profileSlug: currentProfileSlug.value ?? '',
       name: categoryName,
       color,
       sortOrder: categories.value.length,
@@ -331,14 +308,11 @@ export const useTasksStore = defineStore('tasks', () => {
     }
     tasks.value.push({
       id: createId(),
-      profileSlug: currentProfileSlug.value ?? '',
       title,
       categoryId: input.categoryId,
-      category: input.category ?? 'Geral',
-      semester: input.semester ?? '1.º Semestre',
-      courseId: input.category === 'Uni' ? (input.courseId ?? null) : null,
-      tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))],
-      dueDate: input.dueDate || null,
+      courseId: null,
+      tags: [],
+      dueDate: null,
       priority: input.priority ?? null,
       completed: false,
     })

@@ -79,7 +79,6 @@ function addTask(category: TaskCategory): void {
     taskStore.addTask({
       title: quickTaskTitles.value[category.id] ?? '',
       categoryId: category.id,
-      category: 'Geral',
     })
     quickTaskTitles.value[category.id] = ''
   } catch (error) {
@@ -286,7 +285,6 @@ function addAiSuggestion(suggestion: AiTaskSuggestion): void {
     taskStore.addTask({
       title: suggestion.title,
       categoryId: personalCategory.id,
-      category: 'Geral',
       priority: suggestion.priority,
     })
     aiSuggestions.value = aiSuggestions.value.filter((item) => item !== suggestion)
