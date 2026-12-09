@@ -1,8 +1,8 @@
 {
   "planHash": "4a9437b70345c39dd9ec00633063ffb1cfc8130898acf3a9595471c324d51f63",
   "phase": "standalone",
-  "recordedAtUtc": "2026-12-08T03:30:21.2876352Z",
-  "retryCount": 3,
+  "recordedAtUtc": "2026-12-09T02:14:46.3638241Z",
+  "retryCount": 2,
   "resetBaseline": false,
   "complete": true,
   "result": {
@@ -20,7 +20,7 @@
         "skippedReason": null,
         "exitCode": 0,
         "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E m@0.0.0 type-check\r\n\u003E vue-tsc --build\r\n\r\n",
-        "durationMs": 12086
+        "durationMs": 6532
       },
       {
         "name": "build",
@@ -31,8 +31,8 @@
         "skipped": false,
         "skippedReason": null,
         "exitCode": 0,
-        "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E m@0.0.0 build\r\n\u003E run-p type-check \u0022build-only {@}\u0022 --\r\n\r\nnpm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\nnpm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E m@0.0.0 type-check\r\n\u003E vue-tsc --build\r\n\r\n\r\n\u003E m@0.0.0 build-only\r\n\u003E vite build\r\n\r\n\u001B[36mvite v8.4.1 \u001B[32mbuilding client environment for production...\u001B[36m\u001B[39m\r\ntransforming...\r\n\u2713 1812 modules transformed.\r\nrendering chunks...\r\ncomputing gzip size...\r\ndist/registerSW.js                       0.13 kB\r\ndist/manifest.webmanifest                0.26 kB\r\ndist/index.html                          0.91 kB \u2502 gzip:   0.46 kB\r\ndist/assets/index-Xri4xTaA.css          35.38 kB \u2502 gzip:   6.99 kB\r\ndist/assets/check-fiomP0xz.js            0.11 kB \u2502 gzip:   0.13 kB\r\ndist/assets/target-D-zVgK8U.js           0.21 kB \u2502 gzip:   0.15 kB\r\ndist/assets/copy-Do-CxSql.js             0.22 kB \u2502 gzip:   0.20 kB\r\ndist/assets/image-plus-CrKpaFl4.js       0.35 kB \u2502 gzip:   0.24 kB\r\ndist/assets/x-CE0PqjJd.js                0.36 kB \u2502 gzip:   0.25 kB\r\ndist/assets/trash-2-kmiMQvup.js          0.41 kB \u2502 gzip:   0.25 kB\r\ndist/assets/TasksView-B_jX9l_w.js       14.04 kB \u2502 gzip:   4.36 kB\r\ndist/assets/NutritionView-DWwRUswW.js   21.48 kB \u2502 gzip:   6.48 kB\r\ndist/assets/ProgressView-DitbzVuQ.js    23.38 kB \u2502 gzip:   6.98 kB\r\ndist/assets/DashboardView-BDySwnlc.js   25.30 kB \u2502 gzip:   7.99 kB\r\ndist/assets/WorkoutView-DQn01efE.js     28.11 kB \u2502 gzip:   8.33 kB\r\ndist/assets/SettingsView-CYGKU6s7.js    33.78 kB \u2502 gzip:   9.28 kB\r\ndist/assets/index-BRdrIFqD.js          379.13 kB \u2502 gzip: 113.17 kB\r\n\r\n\u001B[32m\u2713 built in 1.63s\u001B[39m\r\n\r\nPWA v2.0.0\r\nmode      generateSW\r\nprecache  18 entries (550.16 KiB)\r\nfiles generated\r\n  dist/sw.js\r\n  dist/workbox-9c191d2f.js\r\n",
-        "durationMs": 13864
+        "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E m@0.0.0 build\r\n\u003E run-p type-check \u0022build-only {@}\u0022 --\r\n\r\nnpm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\nnpm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E m@0.0.0 type-check\r\n\u003E vue-tsc --build\r\n\r\n\r\n\u003E m@0.0.0 build-only\r\n\u003E vite build\r\n\r\n\u001B[36mvite v8.4.1 \u001B[32mbuilding client environment for production...\u001B[36m\u001B[39m\r\ntransforming...\r\n\u2713 1814 modules transformed.\r\nrendering chunks...\r\ncomputing gzip size...\r\ndist/registerSW.js                       0.13 kB\r\ndist/manifest.webmanifest                0.26 kB\r\ndist/index.html                          0.91 kB \u2502 gzip:   0.47 kB\r\ndist/assets/index-BzJOoqBg.css          35.83 kB \u2502 gzip:   7.07 kB\r\ndist/assets/check-lBvAwBbY.js            0.11 kB \u2502 gzip:   0.13 kB\r\ndist/assets/target-DE9jf2FK.js           0.21 kB \u2502 gzip:   0.15 kB\r\ndist/assets/copy-ClGcp-ti.js             0.22 kB \u2502 gzip:   0.20 kB\r\ndist/assets/image-plus-DXKIK24x.js       0.35 kB \u2502 gzip:   0.24 kB\r\ndist/assets/x-Dt-G91F4.js                0.36 kB \u2502 gzip:   0.25 kB\r\ndist/assets/trash-2-UmuXLkN6.js          0.41 kB \u2502 gzip:   0.25 kB\r\ndist/assets/sparkles-3ReYKhv8.js         0.48 kB \u2502 gzip:   0.27 kB\r\ndist/assets/TasksView-ru8yajRA.js       17.20 kB \u2502 gzip:   5.44 kB\r\ndist/assets/NutritionView-Cd5RD_Ey.js   21.48 kB \u2502 gzip:   6.48 kB\r\ndist/assets/ProgressView-2i6RfIOU.js    23.39 kB \u2502 gzip:   6.96 kB\r\ndist/assets/DashboardView-BhVBUj5s.js   24.82 kB \u2502 gzip:   7.77 kB\r\ndist/assets/SettingsView-BLkyuD8Q.js    33.86 kB \u2502 gzip:   9.27 kB\r\ndist/assets/WorkoutView-BPG82xgw.js     34.32 kB \u2502 gzip:   9.36 kB\r\ndist/assets/index-DeT35XgY.js          381.52 kB \u2502 gzip: 113.65 kB\r\n\r\n\u001B[32m\u2713 built in 987ms\u001B[39m\r\n\r\nPWA v2.0.0\r\nmode      generateSW\r\nprecache  19 entries (562.18 KiB)\r\nfiles generated\r\n  dist/sw.js\r\n  dist/workbox-9c191d2f.js\r\n",
+        "durationMs": 7209
       },
       {
         "name": "tests-pass",
@@ -43,8 +43,8 @@
         "skipped": false,
         "skippedReason": null,
         "exitCode": 0,
-        "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E m@0.0.0 test\r\n\u003E node --test\r\n\r\n\u2714 authenticates a normalized name without exposing the stored access code (305.8758ms)\r\n\u2714 requires a bearer token before accessing profile management (3.6606ms)\r\n\u2714 rejects authenticated profiles without the admin role (1.6695ms)\r\n\u2714 lists only safe profile fields after administrator authorization (0.8959ms)\r\n\u2714 creates a normalized profile without returning its password (0.6939ms)\r\n\u2714 changes a profile password without returning it (0.416ms)\r\n\u2714 allows an authenticated user to change only their own password after verification (130.7997ms)\r\n\u2714 rejects an incorrect current password without updating the profile (123.2505ms)\r\n\u2714 does not allow deleting the administrator profile (0.4934ms)\r\n\u2714 deletes another linked profile through its Auth account (0.963ms)\r\n\u2714 rejects unsupported methods (0.4639ms)\r\n\u2714 serves all CRUD operations over HTTP with successful authorized responses (104.1289ms)\r\n\u2714 serverless route protects profile CRUD against a local Supabase-compatible service (390.6384ms)\r\n\u2714 normalizes Portuguese names into profile slugs (1.7077ms)\r\n\u2714 hashes profile passwords and rejects mismatches (134.3043ms)\r\n\u2714 profile session tokens are bound to a profile and its current access code (64.2898ms)\r\n\u2714 dispatches both AI tool actions and rejects unknown actions (2.2343ms)\r\n\u2714 dispatches profile actions and rejects unknown actions (1.1395ms)\r\n\u2139 tests 18\r\n\u2139 suites 0\r\n\u2139 pass 18\r\n\u2139 fail 0\r\n\u2139 cancelled 0\r\n\u2139 skipped 0\r\n\u2139 todo 0\r\n\u2139 duration_ms 1357.0573\r\n",
-        "durationMs": 3139,
+        "outputSample": "npm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E m@0.0.0 test\r\n\u003E node --test\r\n\r\n\u2714 personal task planning falls back to profile notes when optional app state is unavailable (90.3961ms)\r\n\u2714 workout generation uses safe equipment defaults when optional profile state is unavailable (51.6823ms)\r\n\u2714 workout generation returns a structured error for truncated or invalid Gemini JSON (13.83ms)\r\n\u2714 authenticates a normalized name without exposing the stored access code (242.2839ms)\r\n\u2714 requires a bearer token before accessing profile management (2.5202ms)\r\n\u2714 rejects authenticated profiles without the admin role (1.1662ms)\r\n\u2714 lists only safe profile fields after administrator authorization (0.89ms)\r\n\u2714 creates a normalized profile without returning its password (1.0042ms)\r\n\u2714 changes a profile password without returning it (0.6348ms)\r\n\u2714 allows an authenticated user to change only their own password after verification (102.8051ms)\r\n\u2714 rejects an incorrect current password without updating the profile (106.2352ms)\r\n\u2714 does not allow deleting the administrator profile (0.3461ms)\r\n\u2714 deletes another linked profile through its Auth account (0.5387ms)\r\n\u2714 rejects unsupported methods (0.6052ms)\r\n\u2714 serves all CRUD operations over HTTP with successful authorized responses (73.9971ms)\r\nUnable to load optional settings while listing profiles. {\r\n  code: \u002742703\u0027,\r\n  message: \u0027column app_state.profile_slug does not exist\u0027\r\n}\r\n\u2714 serverless route protects profile CRUD against a local Supabase-compatible service (259.7128ms)\r\n\u2714 normalizes Portuguese names into profile slugs (1.8381ms)\r\n\u2714 hashes profile passwords and rejects mismatches (96.0909ms)\r\n\u2714 profile session tokens are bound to a profile and its current access code (58.6865ms)\r\n\u2714 dispatches both AI tool actions and rejects unknown actions (3.4544ms)\r\n\u2714 dispatches profile actions and rejects unknown actions (1.6792ms)\r\n\u2714 shows only incomplete due and overdue tasks in the today filter (19.7931ms)\r\n\u2714 shows tasks across previous semester boundaries (0.3611ms)\r\n\u2714 compares all readings in the latest and previous seven-day windows (2.73ms)\r\n\u2714 does not report a weekly change until both windows have readings (0.427ms)\r\n\u2139 tests 25\r\n\u2139 suites 0\r\n\u2139 pass 25\r\n\u2139 fail 0\r\n\u2139 cancelled 0\r\n\u2139 skipped 0\r\n\u2139 todo 0\r\n\u2139 duration_ms 948.1989\r\n",
+        "durationMs": 2207,
         "testResults": {
           "testFramework": "unknown",
           "runnerDetectedFrom": "none",
@@ -64,8 +64,8 @@
         "skipped": false,
         "skippedReason": null,
         "exitCode": null,
-        "outputSample": "HTTP 200\n\u003C!doctype html\u003E\n\u003Chtml lang=\u0022pt-PT\u0022\u003E\n  \u003Chead\u003E\n    \u003Cscript type=\u0022module\u0022 src=\u0022/@vite/client\u0022\u003E\u003C/script\u003E\n\n    \u003Cmeta charset=\u0022UTF-8\u0022 /\u003E\n    \u003Clink rel=\u0022icon\u0022 href=\u0022/favicon.ico\u0022 /\u003E\n    \u003Cmeta\n      name=\u0022viewport\u0022\n      content=\u0022width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover\u0022\n    /\u003E\n    \u003Cmeta name=\u0022apple-mobile-web-app-capable\u0022 content=\u0022yes\u0022 /\u003E\n    \u003Cmeta name=\u0022apple-mobile-web-app-status-bar-style\u0022 content=\u0022black-translucent\u0022 /\u003E\n    \u003Clink rel=\u0022apple-touch-icon\u0022 href=\u0022/apple-touch-icon.png\u0022 /\u003E\n    \u003Cmeta name=\u0022theme-color\u0022 content=\u0022#09090b\u0022 /\u003E\n    \u003Ctitle\u003EGym \u0026amp; Macro Tracker\u003C/title\u003E\n  \u003C/head\u003E\n  \u003Cbody\u003E\n    \u003Cdiv id=\u0022app\u0022\u003E\u003C/div\u003E\n    \u003Cscript type=\u0022module\u0022 src=\u0022/src/main.ts\u0022\u003E\u003C/script\u003E\n  \u003C/body\u003E\n\u003C/html\u003E\n\n--- server output ---\nnpm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E m@0.0.0 dev\r\n\u003E vite --host 127.0.0.1 --port 5181\r\n\r\n\r\n  \u001B[32m\u001B[1mVITE\u001B[22m v8.4.1\u001B[39m  \u001B[2mready in \u001B[0m\u001B[1m1169\u001B[22m\u001B[2m\u001B[0m ms\u001B[22m\r\n\r\n  \u001B[32m\u279C\u001B[39m  \u001B[1mLocal\u001B[22m:   \u001B[36mhttp://127.0.0.1:\u001B[1m5181\u001B[22m/\u001B[39m\r\n",
-        "durationMs": 3375
+        "outputSample": "HTTP 200\n\u003C!doctype html\u003E\n\u003Chtml lang=\u0022pt-PT\u0022\u003E\n  \u003Chead\u003E\n    \u003Cscript type=\u0022module\u0022 src=\u0022/@vite/client\u0022\u003E\u003C/script\u003E\n\n    \u003Cmeta charset=\u0022UTF-8\u0022 /\u003E\n    \u003Clink rel=\u0022icon\u0022 href=\u0022/favicon.ico\u0022 /\u003E\n    \u003Cmeta\n      name=\u0022viewport\u0022\n      content=\u0022width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover\u0022\n    /\u003E\n    \u003Cmeta name=\u0022apple-mobile-web-app-capable\u0022 content=\u0022yes\u0022 /\u003E\n    \u003Cmeta name=\u0022apple-mobile-web-app-status-bar-style\u0022 content=\u0022black-translucent\u0022 /\u003E\n    \u003Clink rel=\u0022apple-touch-icon\u0022 href=\u0022/apple-touch-icon.png\u0022 /\u003E\n    \u003Cmeta name=\u0022theme-color\u0022 content=\u0022#09090b\u0022 /\u003E\n    \u003Ctitle\u003EGym \u0026amp; Macro Tracker\u003C/title\u003E\n  \u003C/head\u003E\n  \u003Cbody\u003E\n    \u003Cdiv id=\u0022app\u0022\u003E\u003C/div\u003E\n    \u003Cscript type=\u0022module\u0022 src=\u0022/src/main.ts\u0022\u003E\u003C/script\u003E\n  \u003C/body\u003E\n\u003C/html\u003E\n\n--- server output ---\nnpm warn Unknown env config \u0022scripts-prepend-node-path\u0022. This will stop working in the next major version of npm. See \u0060npm help npmrc\u0060 for supported config options.\r\n\r\n\u003E m@0.0.0 dev\r\n\u003E vite --host 127.0.0.1 --port 5181\r\n\r\n\r\n  \u001B[32m\u001B[1mVITE\u001B[22m v8.4.1\u001B[39m  \u001B[2mready in \u001B[0m\u001B[1m737\u001B[22m\u001B[2m\u001B[0m ms\u001B[22m\r\n\r\n  \u001B[32m\u279C\u001B[39m  \u001B[1mLocal\u001B[22m:   \u001B[36mhttp://127.0.0.1:\u001B[1m5181\u001B[22m/\u001B[39m\r\n",
+        "durationMs": 2095
       }
     ],
     "executions": [
@@ -86,7 +86,7 @@
         "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
         "packageManagerVersion": "11.13.0",
         "cleanup": {
-          "RootProcessId": 2412,
+          "RootProcessId": 2264,
           "Completed": true,
           "ProcessesObserved": 7,
           "ProcessesTerminated": 1,
@@ -110,7 +110,7 @@
         "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
         "packageManagerVersion": "11.13.0",
         "cleanup": {
-          "RootProcessId": 24880,
+          "RootProcessId": 22388,
           "Completed": true,
           "ProcessesObserved": 15,
           "ProcessesTerminated": 1,
@@ -133,9 +133,9 @@
         "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
         "packageManagerVersion": "11.13.0",
         "cleanup": {
-          "RootProcessId": 14956,
+          "RootProcessId": 17208,
           "Completed": true,
-          "ProcessesObserved": 11,
+          "ProcessesObserved": 14,
           "ProcessesTerminated": 1,
           "Failure": null
         }
@@ -162,7 +162,7 @@
         "packageManagerExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
         "packageManagerVersion": "11.13.0",
         "cleanup": {
-          "RootProcessId": 17796,
+          "RootProcessId": 27832,
           "Completed": true,
           "ProcessesObserved": 7,
           "ProcessesTerminated": 5,

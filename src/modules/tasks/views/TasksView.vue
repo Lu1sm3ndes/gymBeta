@@ -8,10 +8,8 @@ import { filterTasks, type TaskFilter } from '../utils/filterTasks'
 
 const taskStore = useTasksStore()
 const settings = useSettingsStore()
-type TaskArea = 'Uni' | 'Geral'
 const filters: TaskFilter[] = ['Todas', 'Pendentes', 'Para hoje', 'Concluídas']
 const taskFilter = ref<TaskFilter>('Todas')
-const activeArea = ref<TaskArea>('Geral')
 const newCategoryOpen = ref(false)
 const categoryName = ref('')
 const categoryColor = ref('#a3e635')
@@ -49,30 +47,18 @@ const today = computed(() => {
 const visibleCategories = computed(() =>
   [...taskStore.categories].sort((a, b) => a.sortOrder - b.sortOrder),
 )
-function belongsToArea(task: Task, area: TaskArea): boolean {
-  const isUniversityTask = task.category === 'Uni' || task.categoryId.endsWith('-university')
-  return area === 'Uni' ? isUniversityTask : !isUniversityTask
-}
 const visibleTasks = computed(() =>
-  filterTasks(taskStore.tasks.filter((task) => belongsToArea(task, activeArea.value)), {
+  filterTasks(taskStore.tasks, {
     filter: taskFilter.value,
     today: today.value,
   }),
 )
-const pendingCount = computed(
-  () =>
-    taskStore.tasks.filter(
-      (task) => belongsToArea(task, activeArea.value) && !task.completed,
-    ).length,
-)
 const pendingPersonalTasks = computed(() =>
-  taskStore.tasks.filter((task) => belongsToArea(task, 'Geral') && !task.completed),
+  taskStore.tasks.filter((task) => !task.completed),
 )
 
 function categoryTasks(categoryId: string): Task[] {
-  return taskStore.tasks.filter(
-    (task) => task.categoryId === categoryId && belongsToArea(task, activeArea.value),
-  )
+  return taskStore.tasks.filter((task) => task.categoryId === categoryId)
 }
 
 function tasksForCategory(categoryId: string): Task[] {
@@ -93,7 +79,7 @@ function addTask(category: TaskCategory): void {
     taskStore.addTask({
       title: quickTaskTitles.value[category.id] ?? '',
       categoryId: category.id,
-      category: activeArea.value,
+      category: 'Geral',
     })
     quickTaskTitles.value[category.id] = ''
   } catch (error) {
@@ -342,29 +328,7 @@ function applyAiRecommendation(recommendation: AiTaskRecommendation): void {
       </button>
     </header>
 
-    <section aria-label="Área de tarefas" class="flex gap-2">
-      <button
-        v-for="area in ([
-          { key: 'Geral', label: 'Pessoal' },
-          { key: 'Uni', label: 'Universidade' },
-        ] as const)"
-        :key="area.key"
-        type="button"
-        :aria-pressed="activeArea === area.key"
-        class="min-h-11 rounded-full border px-4 py-2 text-sm font-medium"
-        :class="
-          activeArea === area.key
-            ? 'border-lime-300 bg-lime-300 text-zinc-950'
-            : 'border-zinc-800 bg-zinc-900 text-zinc-400'
-        "
-        @click="activeArea = area.key; taskFilter = 'Todas'"
-      >
-        {{ area.label }}
-      </button>
-    </section>
-
     <section
-      v-if="activeArea === 'Geral'"
       aria-label="Planeamento pessoal com IA"
       class="space-y-4 rounded-2xl border border-lime-900/70 bg-zinc-900 p-4"
     >
@@ -485,11 +449,6 @@ function applyAiRecommendation(recommendation: AiTaskRecommendation): void {
     <p v-if="categoryError" role="alert" class="text-sm text-red-300">{{ categoryError }}</p>
     <p v-if="taskError" role="alert" class="text-sm text-red-300">{{ taskError }}</p>
 
-    <div class="rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
-      <p class="text-sm text-zinc-500">            Tarefas {{ activeArea === 'Uni' ? 'da universidade' : 'pessoais' }} por fazer</p>
-      <p class="mt-2 text-2xl font-semibold">{{ pendingCount }}</p>
-    </div>
-
     <section aria-label="Filtrar tarefas" class="space-y-3">
       <p class="sr-only" role="status" aria-live="polite">
         {{ visibleTasks.length }}
@@ -520,7 +479,7 @@ function applyAiRecommendation(recommendation: AiTaskRecommendation): void {
         :key="category.id"
         class="min-w-0 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900"
       >
-        <div class="flex min-w-0 items-start justify-between gap-3 border-b border-zinc-800 p-4">
+        <div class="flex min-w-0 flex-col gap-3 border-b border-zinc-800 p-4">
           <div class="flex min-w-0 items-center gap-3">
             <span
               class="h-3 w-3 shrink-0 rounded-full"
@@ -528,7 +487,7 @@ function applyAiRecommendation(recommendation: AiTaskRecommendation): void {
             />
             <div
               v-if="editingCategoryId === category.id"
-              class="flex min-w-0 flex-wrap items-center gap-2"
+              class="flex min-w-0 flex-1 flex-wrap items-center gap-2"
             >
               <input
                 v-model="editedCategoryName"
@@ -558,9 +517,11 @@ function applyAiRecommendation(recommendation: AiTaskRecommendation): void {
                 <X :size="16" />
               </button>
             </div>
-            <h2 v-else class="truncate text-base font-semibold">{{ category.name }}</h2>
+            <h2 v-else class="min-w-0 flex-1 break-words text-base font-semibold">
+              {{ category.name }}
+            </h2>
           </div>
-          <div class="flex shrink-0 items-center gap-2">
+          <div class="flex shrink-0 items-center justify-end gap-2">
             <span class="text-xs text-zinc-500"
               >{{ pendingInCategory(category.id) }} pend. ·
               {{ completedInCategory(category.id) }} concl.</span
@@ -590,7 +551,7 @@ function applyAiRecommendation(recommendation: AiTaskRecommendation): void {
             type="text"
             maxlength="120"
             :aria-label="`Adicionar tarefa em ${category.name}`"
-            :placeholder="`+ Adicionar tarefa em ${category.name}`"
+            placeholder="+ Adicionar tarefa..."
             class="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-sm outline-none placeholder:text-zinc-600 focus:border-lime-300"
           />
           <button

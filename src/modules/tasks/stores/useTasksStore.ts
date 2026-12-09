@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { Semester } from '../../settings/stores/useSettingsStore'
 import { createId } from '../../../utils/createId'
@@ -52,10 +52,9 @@ interface TasksState {
 export const STORAGE_KEY = 'gym-macro-tracker:tasks'
 const STRUCTURED_SYNC_STORAGE_KEY = `${STORAGE_KEY}:structured-sync`
 const DEFAULT_CATEGORIES = [
-  { key: 'university', name: 'Universidade', color: '#a3e635' },
-  { key: 'sport', name: 'Desporto', color: '#38bdf8' },
-  { key: 'professional', name: 'Profissional', color: '#c084fc' },
-  { key: 'personal', name: 'Hobbies / Pessoal', color: '#fb923c' },
+  { key: 'personal', name: 'Pessoal', color: '#a3e635' },
+  { key: 'work-study', name: 'Trabalho / Estudo', color: '#38bdf8' },
+  { key: 'health-training', name: 'Saúde & Treino', color: '#c084fc' },
 ] as const
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -210,16 +209,6 @@ export const useTasksStore = defineStore('tasks', () => {
   const categories = ref<TaskCategory[]>(initialState.categories)
   const tasks = ref<Task[]>(initialState.tasks)
   let lastStructuredSyncSnapshot: string | null = null
-  const universityTasks = computed(() =>
-    tasks.value.filter(
-      (task) => task.category === 'Uni' || task.categoryId.endsWith('-university'),
-    ),
-  )
-  const generalTasks = computed(() =>
-    tasks.value.filter(
-      (task) => task.category !== 'Uni' && !task.categoryId.endsWith('-university'),
-    ),
-  )
   const sync = createOfflineSync<TasksState>({
     moduleKey: 'tasks',
     storageKey: STORAGE_KEY,
@@ -383,8 +372,6 @@ export const useTasksStore = defineStore('tasks', () => {
   return {
     tasks,
     categories,
-    universityTasks,
-    generalTasks,
     addCategory,
     updateCategory,
     removeCategory,

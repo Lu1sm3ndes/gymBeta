@@ -41,18 +41,22 @@ followed by
 [`supabase/migrations/add_profiles.sql`](./supabase/migrations/add_profiles.sql),
 [`supabase/migrations/20261207010000_weight_habits_and_workout_plans.sql`](./supabase/migrations/20261207010000_weight_habits_and_workout_plans.sql),
 [`supabase/migrations/20261208000000_profile_task_categories_and_gym_equipment.sql`](./supabase/migrations/20261208000000_profile_task_categories_and_gym_equipment.sql),
+[`supabase/migrations/20261208010000_account_canonical_app_state.sql`](./supabase/migrations/20261208010000_account_canonical_app_state.sql),
+[`supabase/migrations/20261208020000_app_state_and_ai_quota_compatibility.sql`](./supabase/migrations/20261208020000_app_state_and_ai_quota_compatibility.sql),
 and
-[`supabase/migrations/20261208010000_account_canonical_app_state.sql`](./supabase/migrations/20261208010000_account_canonical_app_state.sql).
+[`supabase/migrations/20261209000000_neutral_default_task_categories.sql`](./supabase/migrations/20261209000000_neutral_default_task_categories.sql).
 The profiles migration assigns existing app-state rows to `luis` and scopes
-state and media uploads to the authenticated profile. The latest migration
-consolidates each profile's old device-keyed app-state rows to a canonical
+state and media uploads to the authenticated profile. The canonical app-state
+migration consolidates each profile's old device-keyed rows to a canonical
 `profile_slug:module` key, selecting the newest `updated_at` and retaining the
 legacy rows as a fallback. New synchronization uses the account's
 `profile_slug` across devices; server-side timestamp checks prevent forced syncs
-from replacing newer cloud data. The migration also promotes `luis` to `admin`;
-the first successful profile login provisions or links the corresponding
+from replacing newer cloud data. The migration also promotes `luis` to `admin`.
+The first successful profile login provisions or links the corresponding
 Supabase Auth user using the synthetic email
-`luis@profiles.gym-macro-tracker.invalid`.
+`luis@profiles.gym-macro-tracker.invalid`. The neutral task-category migration
+changes the defaults for new profiles, while leaving existing categories
+untouched.
 The `app-media` bucket remains public to preserve existing photo URLs; anyone
 who already has a media URL can still view that photo.
 
