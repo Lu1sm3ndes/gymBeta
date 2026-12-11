@@ -538,7 +538,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
       class="fixed inset-x-0 bottom-24 z-40 mx-auto max-w-xl px-3 sm:px-5"
     >
       <div
-        class="space-y-2 rounded-2xl border border-zinc-700 bg-zinc-900/95 p-3 shadow-xl shadow-black/40 backdrop-blur"
+        class="space-y-3 rounded-2xl border border-zinc-700 bg-zinc-900/95 p-3.5 shadow-xl shadow-black/40 backdrop-blur"
         :class="{ 'border-amber-400/60 bg-amber-950/95': restFinished }"
       >
         <div class="flex items-center justify-between gap-3">
@@ -553,29 +553,29 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
             {{ formatTime(secondsRemaining) }}
           </span>
         </div>
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex min-w-0 gap-1">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
             <button
               v-for="preset in restPresets"
               :key="preset"
               type="button"
-              class="min-h-11 rounded-lg border px-2 text-xs font-semibold"
+              class="min-h-11 min-w-11 rounded-lg border px-3 py-2 text-xs font-semibold transition"
               :class="
                 selectedRestDuration === preset
                   ? 'border-lime-300 bg-lime-300/10 text-lime-200'
-                  : 'border-zinc-700 text-zinc-400'
+                  : 'border-zinc-700 text-zinc-400 hover:border-zinc-500'
               "
               @click="startRest(preset)"
             >
               {{ preset }}s
             </button>
           </div>
-          <div class="flex shrink-0 gap-1">
+          <div class="flex items-center gap-1.5">
             <button
               v-if="timerRunning"
               type="button"
               aria-label="Pausar cronómetro"
-              class="flex h-11 w-11 items-center justify-center rounded-lg bg-zinc-800 text-zinc-100"
+              class="flex h-11 min-h-11 min-w-11 items-center justify-center rounded-lg bg-zinc-800 px-3 text-zinc-100 hover:bg-zinc-700"
               @click="pauseRest"
             >
               <Pause :size="17" />
@@ -584,7 +584,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
               v-else
               type="button"
               :aria-label="restFinished ? 'Reiniciar cronómetro' : 'Retomar cronómetro'"
-              class="flex h-11 w-11 items-center justify-center rounded-lg bg-lime-300 text-zinc-950"
+              class="flex h-11 min-h-11 min-w-11 items-center justify-center rounded-lg bg-lime-300 px-3 text-zinc-950 hover:bg-lime-200 font-bold"
               @click="startRest(secondsRemaining || selectedRestDuration)"
             >
               <Play :size="17" />
@@ -592,7 +592,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
             <button
               type="button"
               aria-label="Reiniciar cronómetro"
-              class="flex h-11 w-11 items-center justify-center rounded-lg border border-zinc-700 text-zinc-300"
+              class="flex h-11 min-h-11 min-w-11 items-center justify-center rounded-lg border border-zinc-700 text-zinc-300 hover:bg-zinc-800"
               @click="restartRest"
             >
               <RotateCcw :size="17" />
@@ -787,43 +787,88 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
         </div>
 
         <template v-else>
-          <div
-            class="grid grid-cols-[1.75rem_minmax(0,1fr)_minmax(0,1fr)_2.75rem_2.75rem] items-center gap-2"
-          >
-            <span class="text-[10px] font-semibold uppercase text-zinc-500">Série</span>
-            <span class="text-[10px] font-semibold uppercase text-zinc-500">Peso (kg)</span>
-            <span class="text-[10px] font-semibold uppercase text-zinc-500">Reps</span>
-            <span class="sr-only">Concluída</span>
-            <span class="sr-only">Remover</span>
-            <div v-for="(set, index) in exercise.sets" :key="set.id" class="contents">
-              <span class="text-sm text-zinc-400">{{ index + 1 }}</span>
-              <input
-                :value="set.weight ?? ''"
-                type="text"
-                inputmode="decimal"
-                autocomplete="off"
-                :aria-label="`Peso da série ${index + 1} de ${exercise.name} em kg`"
-                placeholder="0"
-                class="min-h-11 min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
-                @input="updateWeight(exercise.exerciseId, set.id, $event)"
-              />
-              <input
-                :value="set.reps ?? ''"
-                type="text"
-                inputmode="numeric"
-                autocomplete="off"
-                :aria-label="`Repetições da série ${index + 1} de ${exercise.name}`"
-                placeholder="0"
-                class="min-h-11 min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
-                @input="updateReps(exercise.exerciseId, set.id, $event)"
-              />
+          <div class="space-y-2">
+            <div
+              class="hidden sm:grid sm:grid-cols-[2.25rem_minmax(0,1fr)_minmax(0,1fr)_2.75rem_2.75rem] sm:items-center sm:gap-2 px-1 text-[10px] font-semibold uppercase text-zinc-500"
+            >
+              <span>Série</span>
+              <span>Peso (kg)</span>
+              <span>Reps</span>
+              <span class="sr-only">Concluída</span>
+              <span class="sr-only">Remover</span>
+            </div>
+            <div
+              v-for="(set, index) in exercise.sets"
+              :key="set.id"
+              class="flex flex-col gap-2 rounded-xl bg-zinc-900/60 p-2.5 sm:bg-transparent sm:p-0 sm:grid sm:grid-cols-[2.25rem_minmax(0,1fr)_minmax(0,1fr)_2.75rem_2.75rem] sm:items-center sm:gap-2"
+            >
+              <div class="flex items-center justify-between sm:contents">
+                <span class="flex items-center text-xs font-semibold text-zinc-400 sm:text-sm">
+                  <span class="sm:hidden mr-1.5 text-[10px] uppercase text-zinc-500">Série</span> {{ index + 1 }}
+                </span>
+                <div class="flex items-center gap-1 sm:hidden">
+                  <button
+                    type="button"
+                    :aria-label="
+                      set.completed ? `Desmarcar série ${index + 1}` : `Concluir série ${index + 1}`
+                    "
+                    :aria-pressed="set.completed"
+                    class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border transition"
+                    :class="
+                      set.completed
+                        ? 'border-lime-300 bg-lime-300 text-zinc-950'
+                        : 'border-zinc-700 text-zinc-400 hover:border-lime-300'
+                    "
+                    @click="toggleSet(exercise, set.id)"
+                  >
+                    <Check :size="17" />
+                  </button>
+                  <button
+                    type="button"
+                    :aria-label="`Remover série ${index + 1} de ${exercise.name}`"
+                    :disabled="exercise.sets.length <= 1"
+                    class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-800 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-30"
+                    @click="workout.removeSet(exercise.exerciseId, set.id)"
+                  >
+                    <X :size="15" />
+                  </button>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-2 sm:contents">
+                <label class="block space-y-1 sm:space-y-0">
+                  <span class="text-[10px] uppercase text-zinc-500 sm:hidden block">Peso (kg)</span>
+                  <input
+                    :value="set.weight ?? ''"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    :aria-label="`Peso da série ${index + 1} de ${exercise.name} em kg`"
+                    placeholder="0"
+                    class="min-h-11 w-full min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
+                    @input="updateWeight(exercise.exerciseId, set.id, $event)"
+                  />
+                </label>
+                <label class="block space-y-1 sm:space-y-0">
+                  <span class="text-[10px] uppercase text-zinc-500 sm:hidden block">Reps</span>
+                  <input
+                    :value="set.reps ?? ''"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    :aria-label="`Repetições da série ${index + 1} de ${exercise.name}`"
+                    placeholder="0"
+                    class="min-h-11 w-full min-w-0 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-sm text-zinc-100 outline-none focus:border-lime-300"
+                    @input="updateReps(exercise.exerciseId, set.id, $event)"
+                  />
+                </label>
+              </div>
               <button
                 type="button"
                 :aria-label="
                   set.completed ? `Desmarcar série ${index + 1}` : `Concluir série ${index + 1}`
                 "
                 :aria-pressed="set.completed"
-                class="flex h-11 w-11 items-center justify-center rounded-lg border transition"
+                class="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border transition"
                 :class="
                   set.completed
                     ? 'border-lime-300 bg-lime-300 text-zinc-950'
@@ -837,7 +882,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
                 type="button"
                 :aria-label="`Remover série ${index + 1} de ${exercise.name}`"
                 :disabled="exercise.sets.length <= 1"
-                class="flex h-11 w-11 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-800 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-30"
+                class="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-800 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-30"
                 @click="workout.removeSet(exercise.exerciseId, set.id)"
               >
                 <X :size="15" />
@@ -847,7 +892,7 @@ document.addEventListener('visibilitychange', refreshRestTimerOnResume)
 
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 text-xs font-medium text-lime-300 hover:text-lime-200"
+            class="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-lime-300 hover:text-lime-200 pt-1"
             @click="workout.addSet(exercise.exerciseId)"
           >
             <Plus :size="15" /> Adicionar série

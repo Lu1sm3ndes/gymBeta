@@ -138,8 +138,10 @@ function sumMacros(entries: typeof nutrition.entries): MacroTotals {
 
 const todayTotals = computed(() => sumMacros(todayEntries.value))
 function localDate(date: Date = new Date()): string {
-  const offset = date.getTimezoneOffset() * 60_000
-  return new Date(date.getTime() - offset).toISOString().slice(0, 10)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
 const todayDate = computed(() => localDate())
@@ -298,6 +300,7 @@ function saveDailyWeight(): void {
         photo: null,
       })
     }
+    settings.currentWeight = weight
     weighInNotice.value = 'Peso guardado.'
   } catch (error) {
     weighInError.value = error instanceof Error ? error.message : 'Não foi possível guardar o peso.'
